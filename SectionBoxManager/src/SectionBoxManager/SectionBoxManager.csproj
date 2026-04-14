@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>SectionBoxManager</AssemblyName>
+    <RootNamespace>SectionBoxManager</RootNamespace>
+    <UseWPF>true</UseWPF>
+    <Nullable>disable</Nullable>
+    <OutputType>Library</OutputType>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <Version>0.1.0</Version>
+    <Authors>SectionBoxManager Contributors</Authors>
+    <Description>Voxelized spatial navigation and zone management for Revit 2026</Description>
+  </PropertyGroup>
+
+  <!--
+    Revit 2026 API References
+    Option A: Direct reference (update paths to your install)
+    Option B: Use the Revit NuGet packages if available
+  -->
+  <ItemGroup>
+    <Reference Include="RevitAPI">
+      <HintPath>C:\Program Files\Autodesk\Revit 2026\RevitAPI.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="RevitAPIUI">
+      <HintPath>C:\Program Files\Autodesk\Revit 2026\RevitAPIUI.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+  <!-- WPF panel resources -->
+  <ItemGroup>
+    <Resource Include="UI\**\*.xaml" />
+  </ItemGroup>
+
+</Project>

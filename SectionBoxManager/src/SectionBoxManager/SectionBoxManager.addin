@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<RevitAddIns>
+  <AddIn Type="Application">
+    <Name>Section Box Manager</Name>
+    <FullClassName>SectionBoxManager.App</FullClassName>
+    <Assembly>PATH_TO_YOUR_BUILD\SectionBoxManager.dll</Assembly>
+    <AddInId>F7A1B2C3-D4E5-6789-ABCD-EF0123456789</AddInId>
+    <VendorId>SBM</VendorId>
+    <VendorDescription>Section Box Manager — Voxelized Zone Navigation for Revit</VendorDescription>
+  </AddIn>
+</RevitAddIns>
