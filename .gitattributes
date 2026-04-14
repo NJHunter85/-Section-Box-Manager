@@ -1,0 +1,102 @@
+## Industry-standard .gitattributes for a .NET / C# / Revit addin project on Windows
+## Enforces consistent line endings and sensible diff/merge behavior.
+
+# Auto-detect text files and normalize line endings to LF in the repo.
+# Git will convert to native line endings on checkout where appropriate.
+* text=auto
+
+###############################################################################
+# C# / .NET source and project files
+###############################################################################
+*.cs         text diff=csharp
+*.vb         text
+*.fs         text
+*.fsx        text
+*.csproj     text merge=union
+*.vbproj     text merge=union
+*.fsproj     text merge=union
+*.dbproj     text merge=union
+*.sln        text eol=crlf merge=union
+*.props      text merge=union
+*.targets    text merge=union
+*.nuspec     text
+*.config     text
+*.ruleset    text
+*.resx       text merge=union
+*.addin      text
+
+###############################################################################
+# Web / markup / data
+###############################################################################
+*.html       text diff=html
+*.htm        text diff=html
+*.css        text diff=css
+*.scss       text diff=css
+*.js         text
+*.ts         text
+*.json       text
+*.xml        text
+*.yml        text
+*.yaml       text
+*.md         text diff=markdown
+*.txt        text
+
+###############################################################################
+# Scripts — force correct line endings regardless of OS
+###############################################################################
+*.bat        text eol=crlf
+*.cmd        text eol=crlf
+*.ps1        text eol=crlf
+*.psm1       text eol=crlf
+*.psd1       text eol=crlf
+*.sh         text eol=lf
+
+###############################################################################
+# Binary files — never diff or merge
+###############################################################################
+# Images
+*.png        binary
+*.jpg        binary
+*.jpeg       binary
+*.gif        binary
+*.ico        binary
+*.bmp        binary
+*.tif        binary
+*.tiff       binary
+*.svg        text
+
+# Documents
+*.pdf        binary
+*.doc        binary
+*.docx       binary
+*.xls        binary
+*.xlsx       binary
+*.ppt        binary
+*.pptx       binary
+
+# Archives
+*.zip        binary
+*.gz         binary
+*.7z         binary
+*.tar        binary
+*.rar        binary
+
+# .NET binaries
+*.dll        binary
+*.exe        binary
+*.pdb        binary
+*.snk        binary
+*.pfx        binary
+
+# Revit binaries
+*.rvt        binary
+*.rfa        binary
+*.rte        binary
+*.rft        binary
+*.rvg        binary
+*.rwg        binary
+
+###############################################################################
+# Linguist overrides (for GitHub language stats)
+###############################################################################
+*.sln        linguist-language=XML
