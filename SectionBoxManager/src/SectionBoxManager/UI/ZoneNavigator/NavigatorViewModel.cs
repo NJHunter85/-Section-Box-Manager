@@ -1,0 +1,259 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Linq;
+using System.Runtime.CompilerServices;
+using System.Windows.Data;
+using Autodesk.Revit.DB;
+using Autodesk.Revit.UI;
+using SectionBoxManager.Models;
+using SectionBoxManager.Services;
+
+namespace SectionBoxManager.UI.ZoneNavigator
+{
+    /// <summary>
+    /// Root view-model for the Zone Navigator dockable panel.
+    /// Holds the list of presets loaded from Extensible Storage, the active
+    /// preset, and a filtered/searchable view of its zones.
+    ///
+    /// All Revit API work is funnelled through
+    /// <see cref="RevitEventHandler.Enqueue"/> because WPF runs on a
+    /// different thread than the Revit API context.
+    /// </summary>
+    public class NavigatorViewModel : INotifyPropertyChanged
+    {
+        private readonly RevitEventHandler _revit;
+
+        public ObservableCollection<ZonePreset> Presets { get; } = new();
+        public ObservableCollection<ZoneRowViewModel> Zones { get; } = new();
+
+        public ICollectionView ZonesView { get; }
+
+        public RelayCommand RefreshCommand { get; }
+        public RelayCommand OpenZoneCommand { get; }
+        public RelayCommand SetStatusCommand { get; }
+
+        public NavigatorViewModel(RevitEventHandler revit)
+        {
+            _revit = revit ?? throw new ArgumentNullException(nameof(revit));
+
+            ZonesView = CollectionViewSource.GetDefaultView(Zones);
+            ZonesView.Filter = FilterZone;
+
+            RefreshCommand   = new RelayCommand(_ => Refresh());
+            OpenZoneCommand  = new RelayCommand(OpenZone, p => p is ZoneRowViewModel z && z.HasView);
+            SetStatusCommand = new RelayCommand(SetStatus);
+        }
+
+        // -----------------------------------------------------------------
+        // Bindable state
+        // -----------------------------------------------------------------
+
+        private ZonePreset _activePreset;
+        public ZonePreset ActivePreset
+        {
+            get => _activePreset;
+            set
+            {
+                if (ReferenceEquals(_activePreset, value)) return;
+                _activePreset = value;
+                OnPropertyChanged();
+                RebuildZoneRows();
+                OnPropertyChanged(nameof(CoverageSummary));
+            }
+        }
+
+        private string _searchText;
+        public string SearchText
+        {
+            get => _searchText;
+            set
+            {
+                if (_searchText == value) return;
+                _searchText = value;
+                OnPropertyChanged();
+                ZonesView.Refresh();
+            }
+        }
+
+        private bool _isHeatmapMode;
+        public bool IsHeatmapMode
+        {
+            get => _isHeatmapMode;
+            set
+            {
+                if (_isHeatmapMode == value) return;
+                _isHeatmapMode = value;
+                OnPropertyChanged();
+            }
+        }
+
+        /// <summary>
+        /// Max open-clash count across the current preset's zones. Used by
+        /// <see cref="ClashHeatmapBrushConverter"/> to normalize the
+        /// per-row red gradient. Updated in <see cref="RebuildZoneRows"/>.
+        /// </summary>
+        private int _maxClashCount;
+        public int MaxClashCount
+        {
+            get => _maxClashCount;
+            private set
+            {
+                if (_maxClashCount == value) return;
+                _maxClashCount = value;
+                OnPropertyChanged();
+            }
+        }
+
+        public string CoverageSummary
+        {
+            get
+            {
+                if (ActivePreset == null) return "No preset loaded.";
+                var cov = ZoneRegistry.GetCoverage(ActivePreset);
+                return $"{cov.TotalZones} zones   "
+                     + $"Done {cov.Complete}   WIP {cov.InProgress}   To-do {cov.NotStarted}   "
+                     + $"Clashes {cov.TotalOpenClashes}   "
+                     + $"{cov.CoveragePercent:0}% complete";
+            }
+        }
+
+        // -----------------------------------------------------------------
+        // Refresh: pull presets from storage on the Revit API thread
+        // -----------------------------------------------------------------
+
+        public void Refresh()
+        {
+            _revit.Enqueue(app =>
+            {
+                var doc = app.ActiveUIDocument?.Document;
+                List<ZonePreset> loaded = doc != null
+                    ? ZoneRegistry.LoadAllPresets(doc)
+                    : new List<ZonePreset>();
+
+                // Marshal back to the UI thread — ObservableCollection mutations
+                // must happen on the dispatcher that owns the collection.
+                System.Windows.Application.Current?.Dispatcher.Invoke(() =>
+                {
+                    Guid? previouslyActiveId = ActivePreset?.PresetId;
+
+                    Presets.Clear();
+                    foreach (var p in loaded) Presets.Add(p);
+
+                    ActivePreset = loaded.FirstOrDefault(p => p.PresetId == previouslyActiveId)
+                                   ?? loaded.FirstOrDefault();
+                });
+            });
+        }
+
+        private void RebuildZoneRows()
+        {
+            Zones.Clear();
+            if (ActivePreset == null)
+            {
+                MaxClashCount = 0;
+                ZonesView.Refresh();
+                return;
+            }
+
+            int max = 0;
+            foreach (var z in ActivePreset.Zones)
+            {
+                var row = new ZoneRowViewModel(z, OnRowOwnerChanged);
+                Zones.Add(row);
+                if (row.OpenClashCount > max) max = row.OpenClashCount;
+            }
+            MaxClashCount = max;
+            ZonesView.Refresh();
+        }
+
+        /// <summary>
+        /// Called by <see cref="ZoneRowViewModel"/> after its <c>AssignedTo</c>
+        /// setter commits a new value — queues a transaction to persist the
+        /// preset back to Extensible Storage.
+        /// </summary>
+        private void OnRowOwnerChanged(ZoneRowViewModel row)
+        {
+            var preset = ActivePreset;
+            if (preset == null) return;
+
+            _revit.Enqueue(app =>
+            {
+                var doc = app.ActiveUIDocument?.Document;
+                if (doc == null) return;
+
+                using (var tx = new Transaction(doc, "SBM: Update Zone Owner"))
+                {
+                    tx.Start();
+                    ZoneRegistry.SavePreset(doc, preset);
+                    tx.Commit();
+                }
+            });
+        }
+
+        private bool FilterZone(object item)
+        {
+            if (string.IsNullOrWhiteSpace(_searchText)) return true;
+            if (item is not ZoneRowViewModel z) return false;
+            string q = _searchText.Trim();
+            return (z.Name?.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0)
+                || (z.Level?.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0)
+                || (z.StatusLabel?.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0)
+                || (z.AssignedTo?.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0)
+                || (z.DisciplineTooltip?.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0);
+        }
+
+        // -----------------------------------------------------------------
+        // Commands — all go through RevitEventHandler
+        // -----------------------------------------------------------------
+
+        private void OpenZone(object parameter)
+        {
+            if (parameter is not ZoneRowViewModel row || !row.HasView) return;
+            var viewId = row.ViewId;
+
+            _revit.Enqueue(app =>
+            {
+                var uidoc = app.ActiveUIDocument;
+                var view = uidoc?.Document.GetElement(viewId) as View3D;
+                if (view != null)
+                    uidoc.ActiveView = view;
+            });
+        }
+
+        private void SetStatus(object parameter)
+        {
+            // Expect a Tuple<ZoneRowViewModel, ZoneStatus> from the XAML menu click.
+            if (parameter is not Tuple<ZoneRowViewModel, ZoneStatus> pair) return;
+            var row = pair.Item1;
+            var newStatus = pair.Item2;
+            if (row.Status == newStatus) return;
+
+            row.Status = newStatus;
+            OnPropertyChanged(nameof(CoverageSummary));
+
+            // Persist the change back to Extensible Storage.
+            var preset = ActivePreset;
+            if (preset == null) return;
+
+            _revit.Enqueue(app =>
+            {
+                var doc = app.ActiveUIDocument?.Document;
+                if (doc == null) return;
+
+                using (var tx = new Transaction(doc, "SBM: Update Zone Status"))
+                {
+                    tx.Start();
+                    ZoneRegistry.SavePreset(doc, preset);
+                    tx.Commit();
+                }
+            });
+        }
+
+        public event PropertyChangedEventHandler PropertyChanged;
+
+        protected void OnPropertyChanged([CallerMemberName] string propertyName = null)
+            => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
+    }
+}

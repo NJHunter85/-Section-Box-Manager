@@ -30,9 +30,22 @@
     </Reference>
   </ItemGroup>
 
-  <!-- WPF panel resources -->
+  <!--
+    Newtonsoft.Json is used by ZoneRegistry for preset serialization.
+    Revit 2026 does not expose Newtonsoft on its main load path (only in
+    sub-addin folders), so we ship our own copy alongside the addin DLL.
+    13.0.3 is the widely deployed version; if runtime conflicts appear in
+    a Revit session with another addin, consider ILRepack-ing with an
+    internalized namespace.
+  -->
   <ItemGroup>
-    <Resource Include="UI\**\*.xaml" />
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
   </ItemGroup>
+
+  <!--
+    XAML files under UI\ are auto-included as <Page> items by the WPF SDK
+    targets because <UseWPF>true</UseWPF> is set above. No explicit item
+    group is required; adding one double-registers and breaks the build.
+  -->
 
 </Project>

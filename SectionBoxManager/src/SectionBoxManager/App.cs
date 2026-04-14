@@ -2,21 +2,54 @@ using System;
 using System.IO;
 using System.Reflection;
 using Autodesk.Revit.UI;
+using SectionBoxManager.Services;
+using SectionBoxManager.UI.ZoneNavigator;
 
 namespace SectionBoxManager
 {
     /// <summary>
     /// Revit add-in application entry point.
-    /// Creates the ribbon panel with all SBM commands.
+    /// Creates the ribbon panel with all SBM commands and registers the
+    /// Zone Navigator dockable pane.
     /// </summary>
     public class App : IExternalApplication
     {
         public static string AssemblyPath => Assembly.GetExecutingAssembly().Location;
 
+        /// <summary>
+        /// Shared Revit event handler used by modeless UI (the navigator
+        /// panel) to call the Revit API on the API thread.
+        /// </summary>
+        public static RevitEventHandler RevitEvent { get; private set; }
+
+        /// <summary>
+        /// View-model for the navigator pane. Held statically so commands
+        /// can refresh it after document operations.
+        /// </summary>
+        public static NavigatorViewModel NavigatorViewModel { get; private set; }
+
         public Result OnStartup(UIControlledApplication app)
         {
             try
             {
+                // --- Modeless UI plumbing ---
+                RevitEvent = new RevitEventHandler();
+                NavigatorViewModel = new NavigatorViewModel(RevitEvent);
+                var navigatorControl = new ZoneNavigatorControl
+                {
+                    DataContext = NavigatorViewModel
+                };
+
+                // --- Register the dockable pane BEFORE any document opens ---
+                app.RegisterDockablePane(
+                    ZoneNavigatorPaneProvider.PaneId,
+                    ZoneNavigatorPaneProvider.Title,
+                    new ZoneNavigatorPaneProvider(navigatorControl));
+
+                // Auto-refresh the VM whenever a document is opened.
+                app.ControlledApplication.DocumentOpened += (_, __) =>
+                    NavigatorViewModel.Refresh();
+
                 // Create ribbon tab
                 string tabName = "SBM";
                 app.CreateRibbonTab(tabName);
@@ -62,6 +95,34 @@ namespace SectionBoxManager
                         "A new 3D view with section box is created and opened.",
                 });
 
+                navPanel.AddItem(new PushButtonData(
+                    "SBM_ShowNavigator",
+                    "Zone\nNavigator",
+                    AssemblyPath,
+                    "SectionBoxManager.Commands.ShowZoneNavigatorCommand")
+                {
+                    ToolTip = "Open the Zone Navigator panel",
+                    LongDescription = "Shows the dockable Zone Navigator listing every zone " +
+                        "in the active preset. Double-click a row to open its 3D view; " +
+                        "right-click to change status.",
+                });
+
+                // --- COORDINATE panel ---
+                RibbonPanel coordPanel = app.CreateRibbonPanel(tabName, "Coordinate");
+
+                coordPanel.AddItem(new PushButtonData(
+                    "SBM_ImportClashes",
+                    "Import\nClashes",
+                    AssemblyPath,
+                    "SectionBoxManager.Commands.ImportClashesCommand")
+                {
+                    ToolTip = "Import a clash report (CSV or Navisworks XML)",
+                    LongDescription = "Reads clashes from a CSV or Navisworks XML export, " +
+                        "assigns each clash to every zone whose bounding box contains it, " +
+                        "derives per-zone discipline counts from element names, " +
+                        "and saves the result into the active preset.",
+                });
+
                 // --- EDIT panel ---
                 RibbonPanel editPanel = app.CreateRibbonPanel(tabName, "Edit");
 
@@ -75,10 +136,6 @@ namespace SectionBoxManager
                     LongDescription = "Divides the active 3D view's section box in half " +
                         "along X, Y, or Z. Creates a new view for the second half.",
                 });
-
-                // TODO: Add Zone Navigator dockable panel registration here
-                // DockablePaneId paneId = new DockablePaneId(new Guid("..."));
-                // app.RegisterDockablePane(paneId, "Zone Navigator", new ZoneNavigatorPanel());
 
                 return Result.Succeeded;
             }

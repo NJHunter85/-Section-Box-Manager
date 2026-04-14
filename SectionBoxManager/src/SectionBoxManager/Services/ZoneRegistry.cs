@@ -217,28 +217,18 @@ namespace SectionBoxManager.Services
         }
 
         /// <summary>
-        /// Serialize preset to JSON. XYZ and ElementId need custom handling
-        /// since they're not directly serializable.
+        /// Serialize preset to JSON. Uses shared converters so XYZ and
+        /// ElementId round-trip cleanly (see <see cref="RevitJsonSettings"/>).
         /// </summary>
         private static string SerializePreset(ZonePreset preset)
         {
-            // Convert to a serializable DTO
-            // TODO: Implement proper DTO mapping for XYZ → {X,Y,Z} and ElementId → long
-            return JsonConvert.SerializeObject(preset, new JsonSerializerSettings
-            {
-                Formatting = Formatting.None, // compact for storage
-                NullValueHandling = NullValueHandling.Ignore
-            });
+            return JsonConvert.SerializeObject(preset, RevitJsonSettings.Default);
         }
 
         private static ZonePreset DeserializePreset(string json)
         {
             if (string.IsNullOrEmpty(json)) return null;
-
-            return JsonConvert.DeserializeObject<ZonePreset>(json, new JsonSerializerSettings
-            {
-                NullValueHandling = NullValueHandling.Ignore
-            });
+            return JsonConvert.DeserializeObject<ZonePreset>(json, RevitJsonSettings.Default);
         }
     }
 

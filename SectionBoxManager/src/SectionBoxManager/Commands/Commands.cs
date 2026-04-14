@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using Autodesk.Revit.Attributes;
 using Autodesk.Revit.DB;
@@ -6,9 +8,159 @@ using Autodesk.Revit.UI;
 using Autodesk.Revit.UI.Selection;
 using SectionBoxManager.Models;
 using SectionBoxManager.Services;
+using SectionBoxManager.Services.ClashImport;
+using SectionBoxManager.UI.ZoneNavigator;
 
 namespace SectionBoxManager.Commands
 {
+    /// <summary>
+    /// Show the Zone Navigator dockable pane. The pane is registered at
+    /// startup in <see cref="App.OnStartup"/>; this command just reveals it.
+    /// </summary>
+    [Transaction(TransactionMode.ReadOnly)]
+    public class ShowZoneNavigatorCommand : IExternalCommand
+    {
+        public Result Execute(ExternalCommandData commandData, ref string message, ElementSet elements)
+        {
+            try
+            {
+                var pane = commandData.Application.GetDockablePane(
+                    ZoneNavigatorPaneProvider.PaneId);
+                pane.Show();
+
+                // Refresh from the current document every time the user shows the pane.
+                App.NavigatorViewModel?.Refresh();
+
+                return Result.Succeeded;
+            }
+            catch (Exception ex)
+            {
+                message = $"Could not open Zone Navigator: {ex.Message}";
+                return Result.Failed;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Import a clash report (CSV or Navisworks XML export) and assign
+    /// each clash to every zone whose bounding box contains it. Updates
+    /// per-zone discipline counts via keyword inference on the element
+    /// names. Persists the result into the active preset's Extensible
+    /// Storage entity.
+    /// </summary>
+    [Transaction(TransactionMode.Manual)]
+    public class ImportClashesCommand : IExternalCommand
+    {
+        public Result Execute(ExternalCommandData commandData, ref string message, ElementSet elements)
+        {
+            Document doc = commandData.Application.ActiveUIDocument.Document;
+
+            // Resolve the preset to update. Prefer the navigator's current
+            // selection; otherwise fall back to the first preset in storage.
+            var preset = App.NavigatorViewModel?.ActivePreset
+                         ?? ZoneRegistry.LoadAllPresets(doc).FirstOrDefault();
+            if (preset == null)
+            {
+                TaskDialog.Show("Section Box Manager",
+                    "No zone preset found in this document.\n\n" +
+                    "Run Generate Preset or Import Existing first, " +
+                    "then import clashes into the resulting preset.");
+                return Result.Cancelled;
+            }
+
+            // 1. Pick the file.
+            var ofd = new Microsoft.Win32.OpenFileDialog
+            {
+                Title = "Import Clash Report",
+                Filter = "Clash reports (*.csv;*.xml)|*.csv;*.xml"
+                       + "|CSV files (*.csv)|*.csv"
+                       + "|Navisworks XML (*.xml)|*.xml"
+                       + "|All files (*.*)|*.*",
+            };
+            if (ofd.ShowDialog() != true) return Result.Cancelled;
+
+            // 2. Pick source units.
+            var unitDlg = new TaskDialog("Import Clashes")
+            {
+                MainInstruction = "What units are the clash coordinates in?",
+                MainContent = "Revit stores everything internally in feet. " +
+                              "Pick the units used in the clash report so positions can be converted.",
+            };
+            unitDlg.AddCommandLink(TaskDialogCommandLinkId.CommandLink1, "Feet (Revit internal)");
+            unitDlg.AddCommandLink(TaskDialogCommandLinkId.CommandLink2, "Inches");
+            unitDlg.AddCommandLink(TaskDialogCommandLinkId.CommandLink3, "Millimeters");
+            unitDlg.AddCommandLink(TaskDialogCommandLinkId.CommandLink4, "Meters");
+            var choice = unitDlg.Show();
+
+            ClashSourceUnit unit;
+            switch (choice)
+            {
+                case TaskDialogResult.CommandLink1: unit = ClashSourceUnit.Feet; break;
+                case TaskDialogResult.CommandLink2: unit = ClashSourceUnit.Inches; break;
+                case TaskDialogResult.CommandLink3: unit = ClashSourceUnit.Millimeters; break;
+                case TaskDialogResult.CommandLink4: unit = ClashSourceUnit.Meters; break;
+                default: return Result.Cancelled;
+            }
+
+            var options = new ImportOptions { SourceUnit = unit };
+
+            // 3. Pick importer by extension.
+            string ext = Path.GetExtension(ofd.FileName).ToLowerInvariant();
+            IClashImporter importer;
+            switch (ext)
+            {
+                case ".csv": importer = new ClashCsvImporter(); break;
+                case ".xml": importer = new ClashNavisworksXmlImporter(); break;
+                default:
+                    message = $"Unsupported clash file extension: {ext}";
+                    return Result.Failed;
+            }
+
+            // 4. Parse.
+            List<ClashRecord> clashes;
+            try
+            {
+                clashes = importer.Import(ofd.FileName, options);
+            }
+            catch (Exception ex)
+            {
+                message = $"Failed to parse clash report: {ex.Message}";
+                return Result.Failed;
+            }
+
+            if (clashes.Count == 0)
+            {
+                TaskDialog.Show("Section Box Manager",
+                    "No clashes found in that file.\n\n" +
+                    "Expected formats:\n" +
+                    "  CSV — header row with columns id, description, severity, " +
+                    "x, y, z, source, target, detected, resolved\n" +
+                    "  XML — Navisworks Clash Detective export with <clashresult> " +
+                    "nodes containing <pos3f> positions");
+                return Result.Cancelled;
+            }
+
+            // 5. Assign clashes to zones and persist.
+            var result = ClashAssignmentService.Apply(preset, clashes);
+
+            using (var tx = new Transaction(doc, "SBM: Import Clash Report"))
+            {
+                tx.Start();
+                ZoneRegistry.SavePreset(doc, preset);
+                tx.Commit();
+            }
+
+            TaskDialog.Show("Section Box Manager",
+                $"Imported {result.TotalClashes} clashes.\n\n" +
+                $"  Assigned to at least one zone: {result.AssignedToZones}\n" +
+                $"  Outside all zone bounds:       {result.UnassignedClashes}\n\n" +
+                "Open the Zone Navigator and toggle Heatmap to see hot spots.");
+
+            App.NavigatorViewModel?.Refresh();
+            return Result.Succeeded;
+        }
+    }
+
     /// <summary>
     /// Generate a zone preset from the model's grids and levels.
     /// This is typically the first command a user runs.
