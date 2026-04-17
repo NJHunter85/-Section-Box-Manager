@@ -150,11 +150,16 @@ namespace SectionBoxManager.Commands
                 tx.Commit();
             }
 
+            string preservedLine = result.PreservedUserMarks > 0
+                ? $"  Preserved resolution marks:    {result.PreservedUserMarks}\n"
+                : string.Empty;
+
             TaskDialog.Show("Section Box Manager",
                 $"Imported {result.TotalClashes} clashes.\n\n" +
                 $"  Assigned to at least one zone: {result.AssignedToZones}\n" +
-                $"  Outside all zone bounds:       {result.UnassignedClashes}\n\n" +
-                "Open the Zone Navigator and toggle Heatmap to see hot spots.");
+                $"  Outside all zone bounds:       {result.UnassignedClashes}\n" +
+                preservedLine +
+                "\nOpen the Zone Navigator and toggle Heatmap to see hot spots.");
 
             App.NavigatorViewModel?.Refresh();
             return Result.Succeeded;

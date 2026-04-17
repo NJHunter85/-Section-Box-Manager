@@ -117,6 +117,11 @@
                     <MenuItem Header="Open View"
                               Click="OpenMenuItem_Click"/>
                     <Separator/>
+                    <MenuItem Header="Mark All Clashes Resolved"
+                              Click="MarkClashesResolvedMenuItem_Click"/>
+                    <MenuItem Header="Unmark All Clashes"
+                              Click="MarkClashesUnresolvedMenuItem_Click"/>
+                    <Separator/>
                     <MenuItem Header="Status">
                         <MenuItem Header="Not started" Tag="{x:Static models:ZoneStatus.NotStarted}"
                                   Click="StatusMenuItem_Click"/>

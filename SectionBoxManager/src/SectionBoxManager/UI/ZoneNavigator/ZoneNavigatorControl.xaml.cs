@@ -59,6 +59,25 @@ namespace SectionBoxManager.UI.ZoneNavigator
                 ViewModel.SetStatusCommand.Execute(tuple);
         }
 
+        // -----------------------------------------------------------------
+        // Context menu: Mark / Unmark all clashes in this zone
+        // -----------------------------------------------------------------
+        private void MarkClashesResolvedMenuItem_Click(object sender, RoutedEventArgs e)
+        {
+            if (ViewModel == null) return;
+            var row = GetRowForMenu(sender);
+            if (row != null && ViewModel.MarkClashesResolvedCommand.CanExecute(row))
+                ViewModel.MarkClashesResolvedCommand.Execute(row);
+        }
+
+        private void MarkClashesUnresolvedMenuItem_Click(object sender, RoutedEventArgs e)
+        {
+            if (ViewModel == null) return;
+            var row = GetRowForMenu(sender);
+            if (row != null && ViewModel.MarkClashesUnresolvedCommand.CanExecute(row))
+                ViewModel.MarkClashesUnresolvedCommand.Execute(row);
+        }
+
         /// <summary>
         /// Walk up the logical tree from the clicked MenuItem to its
         /// ContextMenu, then resolve the row via <c>PlacementTarget</c>.

@@ -28,6 +28,13 @@ namespace SectionBoxManager.Models
         public string SourceElement { get; set; }
         public string TargetElement { get; set; }
         public DateTime DetectedAt { get; set; }
+
+        /// <summary>
+        /// Navisworks' own resolution status (e.g. "Approved" / "Resolved"
+        /// in the exported report). Set by the importer; not mutated by
+        /// the user. Use <see cref="UserResolved"/> for the user's own
+        /// mark in this addin.
+        /// </summary>
         public bool IsResolved { get; set; }
 
         /// <summary>
@@ -46,6 +53,34 @@ namespace SectionBoxManager.Models
         /// surfaces the Navisworks grid-location string verbatim.
         /// </summary>
         public string GridLocation { get; set; }
+
+        /// <summary>
+        /// Stable identifier from the source report, used to preserve
+        /// user-mutable state (<see cref="UserResolved"/>, etc.) across
+        /// re-imports of the same clash report. For Navisworks XML this
+        /// is the <c>&lt;clashresult guid="..."/&gt;</c> attribute, which
+        /// remains stable across test re-runs unless the underlying
+        /// geometry changes meaningfully. Null for sources that don't
+        /// carry a stable ID (e.g. most CSV exports).
+        /// </summary>
+        public string NavisGuid { get; set; }
+
+        /// <summary>
+        /// User's own resolution mark on this clash. Distinct from
+        /// <see cref="IsResolved"/>, which reflects Navisworks' status
+        /// at the time of import. Counts toward clash-progress stats
+        /// and is preserved across re-imports via <see cref="NavisGuid"/>.
+        /// </summary>
+        public bool UserResolved { get; set; }
+
+        /// <summary>When <see cref="UserResolved"/> was last set to true.</summary>
+        public DateTime? ResolvedAt { get; set; }
+
+        /// <summary>
+        /// Revit username (from <c>Application.Username</c>) who set
+        /// <see cref="UserResolved"/>=true. Informational only.
+        /// </summary>
+        public string ResolvedBy { get; set; }
     }
 
     /// <summary>

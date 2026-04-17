@@ -37,10 +37,22 @@ namespace SectionBoxManager.UI.ZoneNavigator
             {
                 int n = 0;
                 foreach (var c in Model.Clashes)
-                    if (!c.IsResolved) n++;
+                    if (!c.IsResolved && !c.UserResolved) n++;
                 return n;
             }
         }
+
+        /// <summary>Total clashes in this zone (resolved + open).</summary>
+        public int TotalClashCount => Model.Clashes?.Count ?? 0;
+
+        /// <summary>Clashes marked resolved by Navisworks or the user.</summary>
+        public int ResolvedClashCount => TotalClashCount - OpenClashCount;
+
+        /// <summary>True if the zone has at least one clash.</summary>
+        public bool HasClashes => TotalClashCount > 0;
+
+        /// <summary>True if the zone has at least one still-open clash.</summary>
+        public bool HasOpenClashes => OpenClashCount > 0;
 
         /// <summary>
         /// Compact display of the per-discipline clash counts, e.g.
@@ -137,5 +149,21 @@ namespace SectionBoxManager.UI.ZoneNavigator
 
         protected void OnPropertyChanged([CallerMemberName] string propertyName = null)
             => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
+
+        /// <summary>
+        /// Raise PropertyChanged for every clash-count-derived property,
+        /// so the Clashes column and heatmap shading repaint after the
+        /// underlying Zone.Clashes list mutates (e.g. bulk-mark).
+        /// </summary>
+        public void NotifyClashCountsChanged()
+        {
+            OnPropertyChanged(nameof(OpenClashCount));
+            OnPropertyChanged(nameof(ResolvedClashCount));
+            OnPropertyChanged(nameof(TotalClashCount));
+            OnPropertyChanged(nameof(HasClashes));
+            OnPropertyChanged(nameof(HasOpenClashes));
+            OnPropertyChanged(nameof(DisciplineSummary));
+            OnPropertyChanged(nameof(DisciplineTooltip));
+        }
     }
 }

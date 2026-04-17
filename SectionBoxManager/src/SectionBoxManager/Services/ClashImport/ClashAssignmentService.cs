@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using SectionBoxManager.Models;
@@ -25,8 +26,39 @@ namespace SectionBoxManager.Services.ClashImport
             var list = clashes?.ToList() ?? new List<ClashRecord>();
             result.TotalClashes = list.Count;
 
+            // Snapshot user-mutable clash state (resolution marks) keyed
+            // by stable NavisGuid BEFORE we wipe the per-zone lists.
+            // Re-applied after reassignment below so work done in
+            // previous sessions doesn't vanish on re-import.
+            var userState = new Dictionary<string, (bool UserResolved, DateTime? ResolvedAt, string ResolvedBy)>(
+                StringComparer.OrdinalIgnoreCase);
+            foreach (var z in preset.Zones)
+            {
+                foreach (var c in z.Clashes)
+                {
+                    if (string.IsNullOrEmpty(c.NavisGuid)) continue;
+                    if (!c.UserResolved && c.ResolvedAt == null && string.IsNullOrEmpty(c.ResolvedBy)) continue;
+                    userState[c.NavisGuid] = (c.UserResolved, c.ResolvedAt, c.ResolvedBy);
+                }
+            }
+
+            // Re-apply preserved user state onto each incoming ClashRecord
+            // BEFORE assignment, so the same ClashRecord instance that
+            // lands in one or more zones carries the user data forward.
+            foreach (var c in list)
+            {
+                if (string.IsNullOrEmpty(c.NavisGuid)) continue;
+                if (userState.TryGetValue(c.NavisGuid, out var prior))
+                {
+                    c.UserResolved = prior.UserResolved;
+                    c.ResolvedAt   = prior.ResolvedAt;
+                    c.ResolvedBy   = prior.ResolvedBy;
+                }
+            }
+            result.PreservedUserMarks = userState.Count;
+
             // Start from a clean slate so re-imports don't accumulate stale
-            // data. Ownership / view / status is preserved.
+            // data. Zone-level ownership / view / status is untouched.
             foreach (var z in preset.Zones)
             {
                 z.Clashes.Clear();
@@ -106,5 +138,13 @@ namespace SectionBoxManager.Services.ClashImport
         public int TotalClashes { get; set; }
         public int AssignedToZones { get; set; }
         public int UnassignedClashes { get; set; }
+
+        /// <summary>
+        /// Number of user-resolution marks preserved from the previous
+        /// state into the new assignment via stable NavisGuid. Surfaced
+        /// in the import-complete dialog so the user knows their
+        /// progress carried over.
+        /// </summary>
+        public int PreservedUserMarks { get; set; }
     }
 }

@@ -155,8 +155,14 @@ namespace SectionBoxManager.Services
             int done = preset.Zones.Count(z => z.Status == ZoneStatus.Complete || z.Status == ZoneStatus.Approved);
             int wip = preset.Zones.Count(z => z.Status == ZoneStatus.InProgress);
             int todo = preset.Zones.Count(z => z.Status == ZoneStatus.NotStarted);
-            int withClashes = preset.Zones.Count(z => z.Clashes.Any(c => !c.IsResolved));
-            int totalClashes = preset.Zones.Sum(z => z.Clashes.Count(c => !c.IsResolved));
+
+            // Clash counts: "open" means Navisworks hasn't marked it
+            // resolved AND the user hasn't marked it resolved.
+            int withClashes  = preset.Zones.Count(z => z.Clashes.Any(c => !c.IsResolved && !c.UserResolved));
+            int openClashes  = preset.Zones.Sum(z => z.Clashes.Count(c => !c.IsResolved && !c.UserResolved));
+            int totalClashes = preset.Zones.Sum(z => z.Clashes.Count);
+            int resolvedClashes = totalClashes - openClashes;
+
             var owners = preset.Zones.Where(z => !string.IsNullOrEmpty(z.AssignedTo))
                 .Select(z => z.AssignedTo).Distinct().ToList();
 
@@ -167,7 +173,10 @@ namespace SectionBoxManager.Services
                 InProgress = wip,
                 NotStarted = todo,
                 ZonesWithClashes = withClashes,
-                TotalOpenClashes = totalClashes,
+                TotalOpenClashes = openClashes,
+                TotalClashes = totalClashes,
+                ResolvedClashes = resolvedClashes,
+                ClashResolutionPercent = totalClashes > 0 ? (double)resolvedClashes / totalClashes * 100 : 0,
                 ActiveDetailers = owners,
                 CoveragePercent = total > 0 ? (double)done / total * 100 : 0
             };
@@ -239,8 +248,26 @@ namespace SectionBoxManager.Services
         public int InProgress { get; set; }
         public int NotStarted { get; set; }
         public int ZonesWithClashes { get; set; }
+
+        /// <summary>Open (unresolved) clashes across all zones.</summary>
         public int TotalOpenClashes { get; set; }
+
+        /// <summary>Every clash imported, resolved or not.</summary>
+        public int TotalClashes { get; set; }
+
+        /// <summary>Clashes the user (or Navisworks) has marked resolved.</summary>
+        public int ResolvedClashes { get; set; }
+
+        /// <summary>Resolved / Total as a percentage (0-100). Zero when there are no clashes.</summary>
+        public double ClashResolutionPercent { get; set; }
+
         public List<string> ActiveDetailers { get; set; } = new();
+
+        /// <summary>
+        /// Zone-status coverage: % of zones with Status Complete or Approved.
+        /// Separate from <see cref="ClashResolutionPercent"/>, which is
+        /// driven by per-clash marks.
+        /// </summary>
         public double CoveragePercent { get; set; }
     }
 }

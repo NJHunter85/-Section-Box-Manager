@@ -47,6 +47,8 @@ namespace SectionBoxManager.UI.ZoneNavigator
         public RelayCommand RefreshCommand { get; }
         public RelayCommand OpenZoneCommand { get; }
         public RelayCommand SetStatusCommand { get; }
+        public RelayCommand MarkClashesResolvedCommand { get; }
+        public RelayCommand MarkClashesUnresolvedCommand { get; }
 
         public NavigatorViewModel(RevitEventHandler revit)
         {
@@ -61,6 +63,10 @@ namespace SectionBoxManager.UI.ZoneNavigator
             // because OpenZone retargets the shared working view instead.
             OpenZoneCommand  = new RelayCommand(OpenZone, p => p is ZoneRowViewModel);
             SetStatusCommand = new RelayCommand(SetStatus);
+            MarkClashesResolvedCommand   = new RelayCommand(p => MarkClashes(p, true),
+                                                            p => p is ZoneRowViewModel z && z.HasClashes);
+            MarkClashesUnresolvedCommand = new RelayCommand(p => MarkClashes(p, false),
+                                                            p => p is ZoneRowViewModel z && z.HasClashes);
         }
 
         // -----------------------------------------------------------------
@@ -129,10 +135,17 @@ namespace SectionBoxManager.UI.ZoneNavigator
             {
                 if (ActivePreset == null) return "No preset loaded.";
                 var cov = ZoneRegistry.GetCoverage(ActivePreset);
-                return $"{cov.TotalZones} zones   "
+                // Two-line summary: zones status + per-clash progress.
+                // The clash line is what actually moves as users mark
+                // individual clashes resolved during coordination.
+                string zoneLine = $"{cov.TotalZones} zones   "
                      + $"Done {cov.Complete}   WIP {cov.InProgress}   To-do {cov.NotStarted}   "
-                     + $"Clashes {cov.TotalOpenClashes}   "
-                     + $"{cov.CoveragePercent:0}% complete";
+                     + $"{cov.CoveragePercent:0}% zones complete";
+                string clashLine = cov.TotalClashes > 0
+                    ? $"Clashes: {cov.ResolvedClashes} of {cov.TotalClashes} resolved   "
+                      + $"({cov.TotalOpenClashes} open)   {cov.ClashResolutionPercent:0}% resolved"
+                    : "No clashes imported.";
+                return zoneLine + "\n" + clashLine;
             }
         }
 
@@ -329,6 +342,65 @@ namespace SectionBoxManager.UI.ZoneNavigator
                 // the view just activated and its UIView isn't quite
                 // materialised yet on this API tick).
             }
+        }
+
+        /// <summary>
+        /// Bulk-mark every clash in the supplied zone as user-resolved
+        /// (or unresolved). Persists the preset via Extensible Storage
+        /// and refreshes the row so OpenClashCount and CoverageSummary
+        /// repaint. Stamps ResolvedAt / ResolvedBy only when marking
+        /// resolved; keeps the audit trail on unmark (set false but
+        /// don't wipe who set it true previously).
+        /// </summary>
+        private void MarkClashes(object parameter, bool resolved)
+        {
+            if (parameter is not ZoneRowViewModel row) return;
+            var zone = row.Model;
+            if (zone == null || zone.Clashes == null || zone.Clashes.Count == 0) return;
+
+            var preset = ActivePreset;
+            if (preset == null) return;
+
+            DateTime now = DateTime.UtcNow;
+            _revit.Enqueue(app =>
+            {
+                var doc = app.ActiveUIDocument?.Document;
+                if (doc == null) return;
+
+                string user = app.Application?.Username ?? Environment.UserName;
+
+                foreach (var c in zone.Clashes)
+                {
+                    c.UserResolved = resolved;
+                    if (resolved)
+                    {
+                        c.ResolvedAt = now;
+                        c.ResolvedBy = user;
+                    }
+                    // On unmark, leave ResolvedAt/By in place as an audit
+                    // trail of the most recent resolution. UserResolved=false
+                    // is the authoritative "open again" signal.
+                }
+
+                using (var tx = new Transaction(doc, resolved
+                    ? "SBM: Mark Zone Clashes Resolved"
+                    : "SBM: Mark Zone Clashes Unresolved"))
+                {
+                    tx.Start();
+                    ZoneRegistry.SavePreset(doc, preset);
+                    tx.Commit();
+                }
+
+                // Nudge the UI to repaint per-row clash counts and the
+                // coverage summary. Has to run on the UI dispatcher.
+                var dispatcher = UiDispatcher
+                                 ?? System.Windows.Application.Current?.Dispatcher;
+                dispatcher?.Invoke(() =>
+                {
+                    row.NotifyClashCountsChanged();
+                    OnPropertyChanged(nameof(CoverageSummary));
+                });
+            });
         }
 
         private void SetStatus(object parameter)

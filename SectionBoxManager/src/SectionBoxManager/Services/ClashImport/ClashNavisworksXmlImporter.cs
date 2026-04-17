@@ -44,6 +44,7 @@ namespace SectionBoxManager.Services.ClashImport
             foreach (var cr in doc.Descendants("clashresult"))
             {
                 string name = cr.Attribute("name")?.Value ?? $"Clash{autoId}";
+                string guid = cr.Attribute("guid")?.Value;
                 string description =
                     cr.Element("description")?.Value
                     ?? cr.Attribute("description")?.Value
@@ -92,6 +93,7 @@ namespace SectionBoxManager.Services.ClashImport
                     IsResolved    = IsResolvedStatus(status),
                     TestName      = testName,
                     GridLocation  = gridLocation,
+                    NavisGuid     = guid,
                 });
                 autoId++;
             }
