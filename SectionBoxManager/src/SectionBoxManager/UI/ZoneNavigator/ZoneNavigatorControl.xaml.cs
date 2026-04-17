@@ -60,6 +60,17 @@ namespace SectionBoxManager.UI.ZoneNavigator
         }
 
         // -----------------------------------------------------------------
+        // Double-click a clash row -> jump the view to that exact point
+        // -----------------------------------------------------------------
+        private void ClashesGrid_MouseDoubleClick(object sender, MouseButtonEventArgs e)
+        {
+            if (ViewModel == null) return;
+            if (ClashesGrid.SelectedItem is not ClashRowViewModel clash) return;
+            if (ViewModel.JumpToClashCommand.CanExecute(clash))
+                ViewModel.JumpToClashCommand.Execute(clash);
+        }
+
+        // -----------------------------------------------------------------
         // Context menu: Mark / Unmark all clashes in this zone
         // -----------------------------------------------------------------
         private void MarkClashesResolvedMenuItem_Click(object sender, RoutedEventArgs e)

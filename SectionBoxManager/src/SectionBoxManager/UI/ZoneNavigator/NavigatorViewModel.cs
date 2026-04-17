@@ -42,6 +42,13 @@ namespace SectionBoxManager.UI.ZoneNavigator
         public ObservableCollection<ZonePreset> Presets { get; } = new();
         public ObservableCollection<ZoneRowViewModel> Zones { get; } = new();
 
+        /// <summary>
+        /// Clashes belonging to the currently-selected zone row, shown
+        /// in the detail grid beneath the zone list. Rebuilt whenever
+        /// <see cref="SelectedZoneRow"/> changes.
+        /// </summary>
+        public ObservableCollection<ClashRowViewModel> SelectedZoneClashes { get; } = new();
+
         public ICollectionView ZonesView { get; }
 
         public RelayCommand RefreshCommand { get; }
@@ -49,6 +56,7 @@ namespace SectionBoxManager.UI.ZoneNavigator
         public RelayCommand SetStatusCommand { get; }
         public RelayCommand MarkClashesResolvedCommand { get; }
         public RelayCommand MarkClashesUnresolvedCommand { get; }
+        public RelayCommand JumpToClashCommand { get; }
 
         public NavigatorViewModel(RevitEventHandler revit)
         {
@@ -67,6 +75,8 @@ namespace SectionBoxManager.UI.ZoneNavigator
                                                             p => p is ZoneRowViewModel z && z.HasClashes);
             MarkClashesUnresolvedCommand = new RelayCommand(p => MarkClashes(p, false),
                                                             p => p is ZoneRowViewModel z && z.HasClashes);
+            JumpToClashCommand = new RelayCommand(JumpToClash,
+                                                  p => p is ClashRowViewModel c && c.Location != null);
         }
 
         // -----------------------------------------------------------------
@@ -83,7 +93,40 @@ namespace SectionBoxManager.UI.ZoneNavigator
                 _activePreset = value;
                 OnPropertyChanged();
                 RebuildZoneRows();
+                SelectedZoneRow = null; // drop stale clash detail selection
                 OnPropertyChanged(nameof(CoverageSummary));
+            }
+        }
+
+        private ZoneRowViewModel _selectedZoneRow;
+        /// <summary>
+        /// Two-way bound to the zone DataGrid's SelectedItem. When set,
+        /// <see cref="SelectedZoneClashes"/> is rebuilt to show that
+        /// zone's individual clashes in the detail grid below.
+        /// </summary>
+        public ZoneRowViewModel SelectedZoneRow
+        {
+            get => _selectedZoneRow;
+            set
+            {
+                if (ReferenceEquals(_selectedZoneRow, value)) return;
+                _selectedZoneRow = value;
+                OnPropertyChanged();
+                RebuildClashRows();
+                OnPropertyChanged(nameof(SelectedZoneHeader));
+            }
+        }
+
+        /// <summary>"Clashes in C.73.5 (8)" or similar; blank when no zone selected.</summary>
+        public string SelectedZoneHeader
+        {
+            get
+            {
+                if (_selectedZoneRow == null) return "Select a zone to see its clashes";
+                int n = _selectedZoneRow.TotalClashCount;
+                if (n == 0) return $"{_selectedZoneRow.Name} has no clashes";
+                int open = _selectedZoneRow.OpenClashCount;
+                return $"Clashes in {_selectedZoneRow.Name}   ({open} open / {n} total)";
             }
         }
 
@@ -221,6 +264,111 @@ namespace SectionBoxManager.UI.ZoneNavigator
             }
             MaxClashCount = max;
             ZonesView.Refresh();
+        }
+
+        /// <summary>
+        /// Populate <see cref="SelectedZoneClashes"/> from the currently
+        /// selected zone's <c>Model.Clashes</c> collection. Called when
+        /// <see cref="SelectedZoneRow"/> changes.
+        /// </summary>
+        private void RebuildClashRows()
+        {
+            SelectedZoneClashes.Clear();
+            if (_selectedZoneRow?.Model?.Clashes == null) return;
+            foreach (var c in _selectedZoneRow.Model.Clashes)
+                SelectedZoneClashes.Add(new ClashRowViewModel(c, OnClashChanged));
+        }
+
+        /// <summary>
+        /// Fired when a ClashRowViewModel's UserResolved or Notes
+        /// changes via UI binding. Persists the preset to Extensible
+        /// Storage and repaints the parent zone's clash counts + the
+        /// coverage summary.
+        /// </summary>
+        private void OnClashChanged(ClashRowViewModel clashRow)
+        {
+            var preset = ActivePreset;
+            if (preset == null) return;
+
+            _revit.Enqueue(app =>
+            {
+                var doc = app.ActiveUIDocument?.Document;
+                if (doc == null) return;
+
+                using (var tx = new Transaction(doc, "SBM: Update Clash"))
+                {
+                    tx.Start();
+                    ZoneRegistry.SavePreset(doc, preset);
+                    tx.Commit();
+                }
+
+                var dispatcher = UiDispatcher
+                                 ?? System.Windows.Application.Current?.Dispatcher;
+                dispatcher?.Invoke(() =>
+                {
+                    _selectedZoneRow?.NotifyClashCountsChanged();
+                    OnPropertyChanged(nameof(SelectedZoneHeader));
+                    OnPropertyChanged(nameof(CoverageSummary));
+                });
+            });
+        }
+
+        /// <summary>
+        /// Retarget the active 3D view (or the fallback working view)
+        /// to a small box centred on a specific clash's XYZ location.
+        /// Useful for zooming in from "this zone has 8 clashes" to
+        /// "this specific clash, right here."
+        /// </summary>
+        private void JumpToClash(object parameter)
+        {
+            if (parameter is not ClashRowViewModel clashRow) return;
+            var loc = clashRow.Location;
+            if (loc == null) return;
+
+            _revit.Enqueue(app =>
+            {
+                var uidoc = app.ActiveUIDocument;
+                var doc = uidoc?.Document;
+                if (doc == null) return;
+
+                // Small focus box around the clash point. 5' each side
+                // gives enough context to see the two clashing elements
+                // without losing spatial reference.
+                const double half = 5.0;
+                var focusZone = new Models.Zone
+                {
+                    Name = "Clash Focus",
+                    Min = new XYZ(loc.X - half, loc.Y - half, loc.Z - half),
+                    Max = new XYZ(loc.X + half, loc.Y + half, loc.Z + half),
+                };
+
+                View3D targetView;
+                if (uidoc.ActiveView is View3D active3D && !active3D.IsTemplate)
+                {
+                    targetView = active3D;
+                }
+                else
+                {
+                    using (var tx = new Transaction(doc, "SBM: Get Working View"))
+                    {
+                        tx.Start();
+                        targetView = ViewFactory.GetOrCreateWorkingView(doc);
+                        tx.Commit();
+                    }
+                    uidoc.ActiveView = targetView;
+                }
+
+                using (var tx = new Transaction(doc, "SBM: Jump to Clash"))
+                {
+                    tx.Start();
+                    ViewFactory.ApplyZoneToView(targetView, focusZone);
+                    tx.Commit();
+                }
+
+                var uiView = uidoc.GetOpenUIViews()
+                    .FirstOrDefault(uv => uv.ViewId == targetView.Id);
+                try { uiView?.ZoomToFit(); } catch { /* best effort */ }
+            });
         }
 
         /// <summary>

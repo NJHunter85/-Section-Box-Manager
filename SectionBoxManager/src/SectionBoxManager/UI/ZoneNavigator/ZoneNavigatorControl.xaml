@@ -97,107 +97,175 @@
                        TextWrapping="Wrap"/>
         </Border>
 
-        <!-- Zones grid -->
-        <DataGrid x:Name="ZonesGrid"
-                  ItemsSource="{Binding ZonesView}"
-                  AutoGenerateColumns="False"
-                  CanUserAddRows="False"
-                  CanUserDeleteRows="False"
-                  CanUserReorderColumns="False"
-                  HeadersVisibility="Column"
-                  GridLinesVisibility="Horizontal"
-                  SelectionMode="Single"
-                  SelectionUnit="FullRow"
-                  IsReadOnly="False"
-                  RowHeight="22"
-                  MouseDoubleClick="ZonesGrid_MouseDoubleClick">
+        <!-- Main area: zones (top) + clash detail (bottom) with splitter -->
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="3*" MinHeight="80"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="2*" MinHeight="80"/>
+            </Grid.RowDefinitions>
 
-            <DataGrid.Resources>
-                <ContextMenu x:Key="ZoneRowMenu">
-                    <MenuItem Header="Open View"
-                              Click="OpenMenuItem_Click"/>
-                    <Separator/>
-                    <MenuItem Header="Mark All Clashes Resolved"
-                              Click="MarkClashesResolvedMenuItem_Click"/>
-                    <MenuItem Header="Unmark All Clashes"
-                              Click="MarkClashesUnresolvedMenuItem_Click"/>
-                    <Separator/>
-                    <MenuItem Header="Status">
-                        <MenuItem Header="Not started" Tag="{x:Static models:ZoneStatus.NotStarted}"
-                                  Click="StatusMenuItem_Click"/>
-                        <MenuItem Header="In progress" Tag="{x:Static models:ZoneStatus.InProgress}"
-                                  Click="StatusMenuItem_Click"/>
-                        <MenuItem Header="Complete"    Tag="{x:Static models:ZoneStatus.Complete}"
-                                  Click="StatusMenuItem_Click"/>
-                        <MenuItem Header="Approved"    Tag="{x:Static models:ZoneStatus.Approved}"
-                                  Click="StatusMenuItem_Click"/>
-                    </MenuItem>
-                </ContextMenu>
-            </DataGrid.Resources>
+            <!-- Zones grid -->
+            <DataGrid Grid.Row="0"
+                      x:Name="ZonesGrid"
+                      ItemsSource="{Binding ZonesView}"
+                      SelectedItem="{Binding SelectedZoneRow, Mode=TwoWay}"
+                      AutoGenerateColumns="False"
+                      CanUserAddRows="False"
+                      CanUserDeleteRows="False"
+                      CanUserReorderColumns="False"
+                      HeadersVisibility="Column"
+                      GridLinesVisibility="Horizontal"
+                      SelectionMode="Single"
+                      SelectionUnit="FullRow"
+                      IsReadOnly="False"
+                      RowHeight="22"
+                      MouseDoubleClick="ZonesGrid_MouseDoubleClick">
 
-            <DataGrid.RowStyle>
-                <Style TargetType="DataGridRow">
-                    <Setter Property="ContextMenu" Value="{StaticResource ZoneRowMenu}"/>
-                    <Setter Property="Background">
-                        <Setter.Value>
-                            <MultiBinding Converter="{StaticResource ClashHeatmap}">
-                                <Binding Path="OpenClashCount"/>
-                                <Binding Path="DataContext.MaxClashCount"
-                                         RelativeSource="{RelativeSource AncestorType=DataGrid}"/>
-                                <Binding Path="DataContext.IsHeatmapMode"
-                                         RelativeSource="{RelativeSource AncestorType=DataGrid}"/>
-                            </MultiBinding>
-                        </Setter.Value>
-                    </Setter>
-                </Style>
-            </DataGrid.RowStyle>
+                <DataGrid.Resources>
+                    <ContextMenu x:Key="ZoneRowMenu">
+                        <MenuItem Header="Open View"
+                                  Click="OpenMenuItem_Click"/>
+                        <Separator/>
+                        <MenuItem Header="Mark All Clashes Resolved"
+                                  Click="MarkClashesResolvedMenuItem_Click"/>
+                        <MenuItem Header="Unmark All Clashes"
+                                  Click="MarkClashesUnresolvedMenuItem_Click"/>
+                        <Separator/>
+                        <MenuItem Header="Status">
+                            <MenuItem Header="Not started" Tag="{x:Static models:ZoneStatus.NotStarted}"
+                                      Click="StatusMenuItem_Click"/>
+                            <MenuItem Header="In progress" Tag="{x:Static models:ZoneStatus.InProgress}"
+                                      Click="StatusMenuItem_Click"/>
+                            <MenuItem Header="Complete"    Tag="{x:Static models:ZoneStatus.Complete}"
+                                      Click="StatusMenuItem_Click"/>
+                            <MenuItem Header="Approved"    Tag="{x:Static models:ZoneStatus.Approved}"
+                                      Click="StatusMenuItem_Click"/>
+                        </MenuItem>
+                    </ContextMenu>
+                </DataGrid.Resources>
 
-            <DataGrid.Columns>
-                <DataGridTextColumn Header="Zone"
-                                    Binding="{Binding Name}"
-                                    Width="Auto"
-                                    IsReadOnly="True"/>
-                <DataGridTextColumn Header="Level"
-                                    Binding="{Binding Level}"
-                                    Width="Auto"
-                                    IsReadOnly="True"/>
+                <DataGrid.RowStyle>
+                    <Style TargetType="DataGridRow">
+                        <Setter Property="ContextMenu" Value="{StaticResource ZoneRowMenu}"/>
+                        <Setter Property="Background">
+                            <Setter.Value>
+                                <MultiBinding Converter="{StaticResource ClashHeatmap}">
+                                    <Binding Path="OpenClashCount"/>
+                                    <Binding Path="DataContext.MaxClashCount"
+                                             RelativeSource="{RelativeSource AncestorType=DataGrid}"/>
+                                    <Binding Path="DataContext.IsHeatmapMode"
+                                             RelativeSource="{RelativeSource AncestorType=DataGrid}"/>
+                                </MultiBinding>
+                            </Setter.Value>
+                        </Setter>
+                    </Style>
+                </DataGrid.RowStyle>
 
-                <DataGridTemplateColumn Header="Status" Width="*" IsReadOnly="True">
-                    <DataGridTemplateColumn.CellTemplate>
-                        <DataTemplate>
-                            <Border Background="{Binding Status, Converter={StaticResource StatusToBrush}}"
-                                    CornerRadius="3"
-                                    Padding="6,1">
-                                <TextBlock Text="{Binding StatusLabel}"
-                                           Foreground="White"
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="Zone"
+                                        Binding="{Binding Name}"
+                                        Width="Auto"
+                                        IsReadOnly="True"/>
+                    <DataGridTextColumn Header="Level"
+                                        Binding="{Binding Level}"
+                                        Width="Auto"
+                                        IsReadOnly="True"/>
+
+                    <DataGridTemplateColumn Header="Status" Width="*" IsReadOnly="True">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <Border Background="{Binding Status, Converter={StaticResource StatusToBrush}}"
+                                        CornerRadius="3"
+                                        Padding="6,1">
+                                    <TextBlock Text="{Binding StatusLabel}"
+                                               Foreground="White"
+                                               FontSize="11"
+                                               HorizontalAlignment="Center"/>
+                                </Border>
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+
+                    <DataGridTextColumn Header="Owner"
+                                        Binding="{Binding AssignedTo, UpdateSourceTrigger=LostFocus}"
+                                        Width="Auto"/>
+
+                    <DataGridTextColumn Header="Clashes"
+                                        Binding="{Binding OpenClashCount}"
+                                        Width="Auto"
+                                        IsReadOnly="True"/>
+
+                    <DataGridTemplateColumn Header="Disciplines" Width="Auto" IsReadOnly="True">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding DisciplineSummary}"
+                                           ToolTip="{Binding DisciplineTooltip}"
+                                           FontFamily="Consolas"
                                            FontSize="11"
-                                           HorizontalAlignment="Center"/>
-                            </Border>
-                        </DataTemplate>
-                    </DataGridTemplateColumn.CellTemplate>
-                </DataGridTemplateColumn>
+                                           VerticalAlignment="Center"/>
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                </DataGrid.Columns>
+            </DataGrid>
 
-                <DataGridTextColumn Header="Owner"
-                                    Binding="{Binding AssignedTo, UpdateSourceTrigger=LostFocus}"
-                                    Width="Auto"/>
+            <!-- Resize handle between the two grids -->
+            <GridSplitter Grid.Row="1"
+                          Height="4"
+                          HorizontalAlignment="Stretch"
+                          Background="#CCCCCC"
+                          ShowsPreview="True"/>
 
-                <DataGridTextColumn Header="Clashes"
-                                    Binding="{Binding OpenClashCount}"
-                                    Width="Auto"
-                                    IsReadOnly="True"/>
+            <!-- Clash detail pane for the selected zone -->
+            <DockPanel Grid.Row="2" LastChildFill="True">
+                <Border DockPanel.Dock="Top"
+                        Background="#E8E8E8"
+                        Padding="6,4">
+                    <TextBlock Text="{Binding SelectedZoneHeader}"
+                               FontSize="11"
+                               FontWeight="SemiBold"
+                               TextTrimming="CharacterEllipsis"/>
+                </Border>
 
-                <DataGridTemplateColumn Header="Disciplines" Width="Auto" IsReadOnly="True">
-                    <DataGridTemplateColumn.CellTemplate>
-                        <DataTemplate>
-                            <TextBlock Text="{Binding DisciplineSummary}"
-                                       ToolTip="{Binding DisciplineTooltip}"
-                                       FontFamily="Consolas"
-                                       FontSize="11"
-                                       VerticalAlignment="Center"/>
-                        </DataTemplate>
-                    </DataGridTemplateColumn.CellTemplate>
-                </DataGridTemplateColumn>
-            </DataGrid.Columns>
-        </DataGrid>
+                <DataGrid x:Name="ClashesGrid"
+                          ItemsSource="{Binding SelectedZoneClashes}"
+                          AutoGenerateColumns="False"
+                          CanUserAddRows="False"
+                          CanUserDeleteRows="False"
+                          CanUserReorderColumns="False"
+                          HeadersVisibility="Column"
+                          GridLinesVisibility="Horizontal"
+                          SelectionMode="Single"
+                          SelectionUnit="FullRow"
+                          RowHeight="22"
+                          MouseDoubleClick="ClashesGrid_MouseDoubleClick">
+                    <DataGrid.Columns>
+                        <DataGridCheckBoxColumn Header="Done"
+                                                Binding="{Binding UserResolved, UpdateSourceTrigger=PropertyChanged}"
+                                                Width="Auto"/>
+                        <DataGridTextColumn Header="Test"
+                                            Binding="{Binding TestName}"
+                                            Width="Auto"
+                                            IsReadOnly="True"/>
+                        <DataGridTextColumn Header="Clash"
+                                            Binding="{Binding DisplayLabel}"
+                                            Width="*"
+                                            IsReadOnly="True"/>
+                        <DataGridTextColumn Header="Grid"
+                                            Binding="{Binding GridLocation}"
+                                            Width="Auto"
+                                            IsReadOnly="True"/>
+                        <DataGridTextColumn Header="Notes"
+                                            Binding="{Binding Notes, UpdateSourceTrigger=LostFocus}"
+                                            Width="160"/>
+                        <DataGridTextColumn Header="Resolved"
+                                            Binding="{Binding ResolvedAtDisplay}"
+                                            Width="Auto"
+                                            IsReadOnly="True"/>
+                    </DataGrid.Columns>
+                </DataGrid>
+            </DockPanel>
+        </Grid>
     </DockPanel>
 </UserControl>

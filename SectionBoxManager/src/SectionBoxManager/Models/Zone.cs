@@ -81,6 +81,13 @@ namespace SectionBoxManager.Models
         /// <see cref="UserResolved"/>=true. Informational only.
         /// </summary>
         public string ResolvedBy { get; set; }
+
+        /// <summary>
+        /// Free-form user note. Editable from the clash detail grid in
+        /// the Navigator. Preserved across re-imports via
+        /// <see cref="NavisGuid"/>, same as the resolution mark.
+        /// </summary>
+        public string Notes { get; set; }
     }
 
     /// <summary>

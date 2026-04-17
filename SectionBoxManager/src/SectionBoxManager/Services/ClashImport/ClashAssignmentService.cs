@@ -26,19 +26,23 @@ namespace SectionBoxManager.Services.ClashImport
             var list = clashes?.ToList() ?? new List<ClashRecord>();
             result.TotalClashes = list.Count;
 
-            // Snapshot user-mutable clash state (resolution marks) keyed
-            // by stable NavisGuid BEFORE we wipe the per-zone lists.
+            // Snapshot user-mutable clash state (resolution marks + notes)
+            // keyed by stable NavisGuid BEFORE we wipe the per-zone lists.
             // Re-applied after reassignment below so work done in
             // previous sessions doesn't vanish on re-import.
-            var userState = new Dictionary<string, (bool UserResolved, DateTime? ResolvedAt, string ResolvedBy)>(
+            var userState = new Dictionary<string, (bool UserResolved, DateTime? ResolvedAt, string ResolvedBy, string Notes)>(
                 StringComparer.OrdinalIgnoreCase);
             foreach (var z in preset.Zones)
             {
                 foreach (var c in z.Clashes)
                 {
                     if (string.IsNullOrEmpty(c.NavisGuid)) continue;
-                    if (!c.UserResolved && c.ResolvedAt == null && string.IsNullOrEmpty(c.ResolvedBy)) continue;
-                    userState[c.NavisGuid] = (c.UserResolved, c.ResolvedAt, c.ResolvedBy);
+                    if (!c.UserResolved
+                        && c.ResolvedAt == null
+                        && string.IsNullOrEmpty(c.ResolvedBy)
+                        && string.IsNullOrEmpty(c.Notes))
+                        continue;
+                    userState[c.NavisGuid] = (c.UserResolved, c.ResolvedAt, c.ResolvedBy, c.Notes);
                 }
             }
 
@@ -53,6 +57,7 @@ namespace SectionBoxManager.Services.ClashImport
                     c.UserResolved = prior.UserResolved;
                     c.ResolvedAt   = prior.ResolvedAt;
                     c.ResolvedBy   = prior.ResolvedBy;
+                    c.Notes        = prior.Notes;
                 }
             }
             result.PreservedUserMarks = userState.Count;
