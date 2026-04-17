@@ -62,6 +62,11 @@ namespace SectionBoxManager.Services
 
             View3D view = View3D.CreateIsometric(doc, vft.Id);
             view.Name = WorkingViewName;
+            // Detach from any default view template the ViewFamilyType
+            // might carry - templates can pin IsSectionBoxActive=false
+            // and silently override us on every retarget.
+            if (view.ViewTemplateId != ElementId.InvalidElementId)
+                view.ViewTemplateId = ElementId.InvalidElementId;
             view.DetailLevel = ViewDetailLevel.Fine;
             // Make sure section-box clipping is on by default for this
             // view so the first call to ApplyZoneToView produces a
@@ -93,6 +98,12 @@ namespace SectionBoxManager.Services
             // on every navigation so the clip actually takes effect.
             if (!view.IsSectionBoxActive)
                 view.IsSectionBoxActive = true;
+
+            // Regenerate the document so the clip takes effect on the
+            // current frame, not the next idle tick. Without this, the
+            // view can appear unchanged until the user does almost
+            // anything else (pan, zoom, scroll the Navigator).
+            view.Document.Regenerate();
         }
 
         /// <summary>

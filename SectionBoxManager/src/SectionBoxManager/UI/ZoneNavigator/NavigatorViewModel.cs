@@ -274,11 +274,27 @@ namespace SectionBoxManager.UI.ZoneNavigator
                         return;
                     }
                     // ViewId present but the element is gone (user deleted
-                    // it, or cleanup ran) - fall through to the working
-                    // view path below.
+                    // it, or cleanup ran) - fall through below.
                 }
 
-                // Working-view path (v0.3+): retarget the shared SBM view.
+                // Preferred: if the user is already in a 3D view, retarget
+                // that view in place. Respects their chosen view template,
+                // visual style, visibility filters, and camera orientation -
+                // side-steps most "my working view looks wrong" gotchas.
+                if (uidoc.ActiveView is View3D activeView3D && !activeView3D.IsTemplate)
+                {
+                    using (var tx = new Transaction(doc, "SBM: Retarget View to Zone"))
+                    {
+                        tx.Start();
+                        ViewFactory.ApplyZoneToView(activeView3D, zone);
+                        tx.Commit();
+                    }
+                    ZoomToFit(uidoc, activeView3D);
+                    return;
+                }
+
+                // Fallback: user is in a plan/schedule/elevation. Jump to
+                // the shared SBM working view and retarget it.
                 View3D workingView;
                 using (var tx = new Transaction(doc, "SBM: Open Zone"))
                 {
