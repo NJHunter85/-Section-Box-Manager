@@ -2,6 +2,7 @@ using System;
 using Autodesk.Revit.DB;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
+using SectionBoxManager.Compat;
 
 namespace SectionBoxManager.Services
 {
@@ -37,14 +38,15 @@ namespace SectionBoxManager.Services
 
     /// <summary>
     /// Serializes <see cref="ElementId"/> as its underlying long value.
-    /// Revit 2024+ uses <c>long</c> for ElementId.Value.
+    /// Routed through <see cref="ElementIdCompat"/> so any future Revit
+    /// change to the ElementId shape only costs one edit, not a grep.
     /// </summary>
     public class ElementIdConverter : JsonConverter<ElementId>
     {
         public override void WriteJson(JsonWriter writer, ElementId value, JsonSerializer serializer)
         {
             if (value == null) { writer.WriteNull(); return; }
-            writer.WriteValue(value.Value);
+            writer.WriteValue(value.ToLong());
         }
 
         public override ElementId ReadJson(
@@ -53,7 +55,7 @@ namespace SectionBoxManager.Services
         {
             if (reader.TokenType == JsonToken.Null) return ElementId.InvalidElementId;
             long raw = Convert.ToInt64(reader.Value);
-            return new ElementId(raw);
+            return ElementIdCompat.FromLong(raw);
         }
     }
 

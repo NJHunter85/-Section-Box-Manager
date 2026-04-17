@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Section Box Manager — Revit 2026 manifest.
+  Deployed to %AppData%\Autodesk\Revit\Addins\2026\ by scripts/install.ps1.
+  The Assembly path is relative to this .addin file once deployed.
+-->
+<RevitAddIns>
+  <AddIn Type="Application">
+    <Name>Section Box Manager</Name>
+    <FullClassName>SectionBoxManager.App</FullClassName>
+    <Assembly>SectionBoxManager.dll</Assembly>
+    <AddInId>F7A1B2C3-D4E5-6789-ABCD-EF0123456789</AddInId>
+    <VendorId>SBM</VendorId>
+    <VendorDescription>Section Box Manager — Voxelized Zone Navigation for Revit 2026</VendorDescription>
+  </AddIn>
+</RevitAddIns>

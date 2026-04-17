@@ -1,42 +1,104 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
+  <!-- ============================================================ -->
+  <!-- Multi-version Revit targeting                                 -->
+  <!--                                                               -->
+  <!-- Six configurations drive both the .NET runtime and the Revit  -->
+  <!-- API references. Building with "-c 'Release R24'" produces a   -->
+  <!-- net48 assembly against Revit 2024's API; "Release R25/R26"    -->
+  <!-- produce net8.0-windows assemblies against 2025 / 2026.        -->
+  <!--                                                               -->
+  <!-- Per-version divergence belongs in Compat/VersionCompat.cs     -->
+  <!-- (gated by REVIT2024 / REVIT2025 / REVIT2026), never scattered -->
+  <!-- through service code.                                         -->
+  <!-- ============================================================ -->
+
   <PropertyGroup>
-    <TargetFramework>net8.0-windows</TargetFramework>
+    <Configurations>Debug R24;Release R24;Debug R25;Release R25;Debug R26;Release R26</Configurations>
+    <Configuration Condition="'$(Configuration)' == ''">Release R26</Configuration>
     <LangVersion>latest</LangVersion>
     <AssemblyName>SectionBoxManager</AssemblyName>
     <RootNamespace>SectionBoxManager</RootNamespace>
     <UseWPF>true</UseWPF>
     <Nullable>disable</Nullable>
     <OutputType>Library</OutputType>
-    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
-    <Version>0.1.0</Version>
+    <Version>0.3.0</Version>
     <Authors>SectionBoxManager Contributors</Authors>
-    <Description>Voxelized spatial navigation and zone management for Revit 2026</Description>
+    <Description>Voxelized spatial navigation and zone management for Autodesk Revit 2024, 2025, and 2026</Description>
+  </PropertyGroup>
+
+  <!-- Revit 2024: .NET Framework 4.8 -->
+  <PropertyGroup Condition="$(Configuration.Contains('R24'))">
+    <TargetFramework>net48</TargetFramework>
+    <DefineConstants>$(DefineConstants);REVIT2024</DefineConstants>
+    <RevitVersion>2024</RevitVersion>
+  </PropertyGroup>
+
+  <!-- Revit 2025: .NET 8 -->
+  <PropertyGroup Condition="$(Configuration.Contains('R25'))">
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <DefineConstants>$(DefineConstants);REVIT2025</DefineConstants>
+    <RevitVersion>2025</RevitVersion>
+  </PropertyGroup>
+
+  <!-- Revit 2026: .NET 8 -->
+  <PropertyGroup Condition="$(Configuration.Contains('R26'))">
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <DefineConstants>$(DefineConstants);REVIT2026</DefineConstants>
+    <RevitVersion>2026</RevitVersion>
+  </PropertyGroup>
+
+  <!-- Per-version output paths so builds don't overwrite each other. -->
+  <PropertyGroup>
+    <_ConfigBase Condition="$(Configuration.StartsWith('Debug'))">Debug</_ConfigBase>
+    <_ConfigBase Condition="$(Configuration.StartsWith('Release'))">Release</_ConfigBase>
+    <OutputPath>bin\R$(RevitVersion)\$(_ConfigBase)\</OutputPath>
+    <IntermediateOutputPath>obj\R$(RevitVersion)\$(_ConfigBase)\</IntermediateOutputPath>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <!--
+      Force NuGet package DLLs (e.g. Newtonsoft.Json) to copy to output.
+      net48 does this by default; net8.0 relies on deps.json resolution,
+      which Revit's addin loader ignores — so the DLL must sit next to ours.
+    -->
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+    <!--
+      Suppress the runtime config / deps.json files for library addins.
+      Revit loads the DLL directly; these metadata files confuse its
+      assembly resolution on net8.0 and aren't needed on net48.
+    -->
+    <GenerateRuntimeConfigurationFiles>false</GenerateRuntimeConfigurationFiles>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
   </PropertyGroup>
 
   <!--
-    Revit 2026 API References
-    Option A: Direct reference (update paths to your install)
-    Option B: Use the Revit NuGet packages if available
+    Revit API references, path-driven by $(RevitVersion).
+    Assumes default Autodesk install locations. If you install Revit to a
+    non-default path, override with: dotnet build -c "Release R26" /p:RevitApiDir="D:\Revit 2026"
   -->
+  <PropertyGroup>
+    <RevitApiDir Condition="'$(RevitApiDir)' == ''">C:\Program Files\Autodesk\Revit $(RevitVersion)</RevitApiDir>
+  </PropertyGroup>
+
   <ItemGroup>
     <Reference Include="RevitAPI">
-      <HintPath>C:\Program Files\Autodesk\Revit 2026\RevitAPI.dll</HintPath>
+      <HintPath>$(RevitApiDir)\RevitAPI.dll</HintPath>
       <Private>false</Private>
     </Reference>
     <Reference Include="RevitAPIUI">
-      <HintPath>C:\Program Files\Autodesk\Revit 2026\RevitAPIUI.dll</HintPath>
+      <HintPath>$(RevitApiDir)\RevitAPIUI.dll</HintPath>
       <Private>false</Private>
     </Reference>
   </ItemGroup>
 
   <!--
-    Newtonsoft.Json is used by ZoneRegistry for preset serialization.
-    Revit 2026 does not expose Newtonsoft on its main load path (only in
-    sub-addin folders), so we ship our own copy alongside the addin DLL.
-    13.0.3 is the widely deployed version; if runtime conflicts appear in
-    a Revit session with another addin, consider ILRepack-ing with an
-    internalized namespace.
+    Newtonsoft.Json is used by ZoneRegistry / RevitJsonConverters for preset
+    serialization. We ship our own copy alongside the addin DLL.
+
+    Conflict note: Revit 2024 and 2025 bundle Newtonsoft.Json on their main
+    load path (different versions per release); 2026 does not. If runtime
+    binding conflicts appear in a Revit session that also loads another
+    addin referencing a different Newtonsoft version, the fix is to
+    ILRepack with an internalized namespace. Deferred until observed.
   -->
   <ItemGroup>
     <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
@@ -44,8 +106,9 @@
 
   <!--
     XAML files under UI\ are auto-included as <Page> items by the WPF SDK
-    targets because <UseWPF>true</UseWPF> is set above. No explicit item
-    group is required; adding one double-registers and breaks the build.
+    targets because <UseWPF>true</UseWPF> is set above. Works for both
+    net48 and net8.0-windows. No explicit item group is required; adding
+    one double-registers and breaks the build.
   -->
 
 </Project>
