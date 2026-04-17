@@ -73,11 +73,13 @@ foreach ($v in $targetVersions) {
 
     if (-not (Test-Path $buildDir)) {
         if ($Version -eq 'All') {
-            Write-Warning "Skipping Revit $v — no build output at $buildDir. Run: dotnet build -c ""$Configuration R$($v.Substring(2))"""
+            $skipCfg = "$Configuration R$($v.Substring(2))"
+            Write-Warning "Skipping Revit $v - no build output at ${buildDir}. Run: dotnet build -c ""$skipCfg"""
             continue
         }
-        throw "Build output not found for Revit $v at $buildDir.`n" +
-              "  Run: dotnet build SectionBoxManager\src\SectionBoxManager\SectionBoxManager.csproj -c ""$Configuration R$($v.Substring(2))"""
+        $nl = [Environment]::NewLine
+        $cfg = "$Configuration R$($v.Substring(2))"
+        throw "Build output not found for Revit $v at ${buildDir}.${nl}  Run: dotnet build SectionBoxManager\src\SectionBoxManager\SectionBoxManager.csproj -c ""$cfg"""
     }
 
     if (-not (Test-Path $addinFile)) {
