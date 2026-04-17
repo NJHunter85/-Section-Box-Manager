@@ -68,6 +68,18 @@ namespace SectionBoxManager.Services.ClashImport
                 string source = objects.Count > 0 ? ExtractObjectName(objects[0]) : null;
                 string target = objects.Count > 1 ? ExtractObjectName(objects[1]) : null;
 
+                // Enclosing <clashtest name="..."> gives the best
+                // discipline signal when source/target names only
+                // carry material strings (common in Navisworks reports
+                // exported with smarttags-only element details).
+                string testName = cr.Ancestors("clashtest")
+                                    .Select(a => a.Attribute("name")?.Value)
+                                    .FirstOrDefault(v => !string.IsNullOrEmpty(v));
+
+                // Grid location like "A-02 : L16" - surfaced as a row
+                // tooltip in the Navigator when present.
+                string gridLocation = cr.Element("gridlocation")?.Value;
+
                 results.Add(new ClashRecord
                 {
                     Id            = name,
@@ -78,6 +90,8 @@ namespace SectionBoxManager.Services.ClashImport
                     TargetElement = target,
                     DetectedAt    = DateTime.UtcNow,
                     IsResolved    = IsResolvedStatus(status),
+                    TestName      = testName,
+                    GridLocation  = gridLocation,
                 });
                 autoId++;
             }
@@ -123,22 +137,42 @@ namespace SectionBoxManager.Services.ClashImport
 
         /// <summary>
         /// Pulls a human-readable name from a &lt;clashobject&gt; element.
-        /// Prefers the "Item Name" / "Name" objectattribute pair, falls
-        /// back to the last segment of the &lt;pathlink&gt;.
+        /// Tries, in order:
+        ///   1. <c>objectattribute</c> with name "Item Name" / "Name"
+        ///      (classic report format - element category lands here)
+        ///   2. <c>smarttags/smarttag</c> with name "Item Name"
+        ///      (newer Navisworks exports put it here instead; the value
+        ///      is often a material string, but it's better than null)
+        ///   3. last segment of <c>pathlink</c> (fallback)
+        /// Returns null if nothing usable is found.
         /// </summary>
         private static string ExtractObjectName(XElement obj)
         {
+            // 1. Classic <objectattribute> path.
             foreach (var a in obj.Descendants("objectattribute"))
             {
                 var attrName = a.Element("name")?.Value;
-                if (string.Equals(attrName, "Item Name", StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(attrName, "Name", StringComparison.OrdinalIgnoreCase))
+                if (IsItemNameKey(attrName))
                 {
                     var val = a.Element("value")?.Value;
                     if (!string.IsNullOrEmpty(val)) return val;
                 }
             }
 
+            // 2. <smarttags>/<smarttag> path - Navisworks exports with
+            // the "Item Name" checkbox but without deeper property
+            // serialization land the name here.
+            foreach (var st in obj.Descendants("smarttag"))
+            {
+                var tagName = st.Element("name")?.Value;
+                if (IsItemNameKey(tagName))
+                {
+                    var val = st.Element("value")?.Value;
+                    if (!string.IsNullOrEmpty(val)) return val;
+                }
+            }
+
+            // 3. <pathlink> tail.
             var pathlink = obj.Element("pathlink");
             if (pathlink != null)
             {
@@ -148,6 +182,10 @@ namespace SectionBoxManager.Services.ClashImport
 
             return null;
         }
+
+        private static bool IsItemNameKey(string key)
+            => string.Equals(key, "Item Name", StringComparison.OrdinalIgnoreCase)
+               || string.Equals(key, "Name",      StringComparison.OrdinalIgnoreCase);
 
         private static double ParseDouble(string s)
         {

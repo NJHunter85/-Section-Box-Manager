@@ -29,6 +29,23 @@ namespace SectionBoxManager.Models
         public string TargetElement { get; set; }
         public DateTime DetectedAt { get; set; }
         public bool IsResolved { get; set; }
+
+        /// <summary>
+        /// Name of the enclosing Navisworks clash test, e.g.
+        /// "B1 - DUCT v PIPE". Many Navisworks exports bury element
+        /// type info in <c>smarttag</c> material names rather than
+        /// element category, so the test name is often the most
+        /// reliable discipline signal. Null when the source report
+        /// doesn't carry a test grouping.
+        /// </summary>
+        public string TestName { get; set; }
+
+        /// <summary>
+        /// Navisworks-reported grid coordinate of the clash, e.g.
+        /// "A-02 : L16". Optional - used for Navigator tooltips and
+        /// surfaces the Navisworks grid-location string verbatim.
+        /// </summary>
+        public string GridLocation { get; set; }
     }
 
     /// <summary>

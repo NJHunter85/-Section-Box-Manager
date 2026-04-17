@@ -60,13 +60,16 @@ namespace SectionBoxManager.Services.ClashImport
         }
 
         /// <summary>
-        /// Increment the per-zone discipline counters based on the clash's
-        /// source/target element names. If source and target map to
-        /// different disciplines, both are bumped.
+        /// Increment the per-zone discipline counters based on the
+        /// clash. Prefers the enclosing Navisworks clash-test name
+        /// (most reliable signal on typical exports) and falls back
+        /// to source/target element name inference. If the two sides
+        /// resolve to different disciplines, both counters are bumped.
         /// </summary>
         private static void BumpDisciplines(Zone z, ClashRecord c)
         {
-            var (sd, td) = DisciplineInference.InferPair(c.SourceElement, c.TargetElement);
+            var (sd, td) = DisciplineInference.InferPair(
+                c.SourceElement, c.TargetElement, c.TestName);
             Bump(z, sd);
             if (sd != td) Bump(z, td);
         }
