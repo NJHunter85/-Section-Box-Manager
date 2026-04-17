@@ -5,6 +5,7 @@ using System.ComponentModel;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Windows.Data;
+using System.Windows.Threading;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
 using SectionBoxManager.Models;
@@ -24,6 +25,19 @@ namespace SectionBoxManager.UI.ZoneNavigator
     public class NavigatorViewModel : INotifyPropertyChanged
     {
         private readonly RevitEventHandler _revit;
+
+        /// <summary>
+        /// Dispatcher of the UI thread that owns <see cref="Presets"/> and
+        /// <see cref="Zones"/>. Set by <see cref="App.OnStartup"/> right
+        /// after the hosting <c>ZoneNavigatorControl</c> is constructed.
+        ///
+        /// Revit is a non-WPF (MFC) host, so <c>System.Windows.Application
+        /// .Current</c> is null inside the addin - using it to locate a
+        /// dispatcher silently no-ops and the panel never refreshes.
+        /// The control's <c>Dispatcher</c> is the actual WPF message pump
+        /// that drives the pane, so we marshal UI updates onto it.
+        /// </summary>
+        public Dispatcher UiDispatcher { get; set; }
 
         public ObservableCollection<ZonePreset> Presets { get; } = new();
         public ObservableCollection<ZoneRowViewModel> Zones { get; } = new();
@@ -131,23 +145,48 @@ namespace SectionBoxManager.UI.ZoneNavigator
             _revit.Enqueue(app =>
             {
                 var doc = app.ActiveUIDocument?.Document;
-                List<ZonePreset> loaded = doc != null
-                    ? ZoneRegistry.LoadAllPresets(doc)
-                    : new List<ZonePreset>();
-
-                // Marshal back to the UI thread — ObservableCollection mutations
-                // must happen on the dispatcher that owns the collection.
-                System.Windows.Application.Current?.Dispatcher.Invoke(() =>
+                List<ZonePreset> loaded;
+                try
                 {
-                    Guid? previouslyActiveId = ActivePreset?.PresetId;
+                    loaded = doc != null
+                        ? ZoneRegistry.LoadAllPresets(doc)
+                        : new List<ZonePreset>();
+                }
+                catch (Exception ex)
+                {
+                    TaskDialog.Show("SBM Navigator",
+                        "Failed to load presets from Extensible Storage:\n" + ex.Message);
+                    loaded = new List<ZonePreset>();
+                }
 
-                    Presets.Clear();
-                    foreach (var p in loaded) Presets.Add(p);
+                // Marshal back to the UI thread - ObservableCollection mutations
+                // must happen on the dispatcher that owns the collection. See
+                // the UiDispatcher property doc for why Application.Current is
+                // unreliable in a Revit host.
+                var dispatcher = UiDispatcher
+                                 ?? System.Windows.Application.Current?.Dispatcher;
+                if (dispatcher == null)
+                {
+                    // Last resort: update in place. If we're not on the UI
+                    // thread this will throw, but at least the exception is
+                    // visible rather than silent.
+                    ApplyLoadedPresets(loaded);
+                    return;
+                }
 
-                    ActivePreset = loaded.FirstOrDefault(p => p.PresetId == previouslyActiveId)
-                                   ?? loaded.FirstOrDefault();
-                });
+                dispatcher.Invoke(() => ApplyLoadedPresets(loaded));
             });
+        }
+
+        private void ApplyLoadedPresets(List<ZonePreset> loaded)
+        {
+            Guid? previouslyActiveId = ActivePreset?.PresetId;
+
+            Presets.Clear();
+            foreach (var p in loaded) Presets.Add(p);
+
+            ActivePreset = loaded.FirstOrDefault(p => p.PresetId == previouslyActiveId)
+                           ?? loaded.FirstOrDefault();
         }
 
         private void RebuildZoneRows()

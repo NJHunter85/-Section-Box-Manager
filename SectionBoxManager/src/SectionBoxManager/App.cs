@@ -39,6 +39,10 @@ namespace SectionBoxManager
                 {
                     DataContext = NavigatorViewModel
                 };
+                // Revit is a non-WPF host, so System.Windows.Application
+                // .Current is null and the VM can't locate its own UI
+                // dispatcher. Hand it the control's dispatcher directly.
+                NavigatorViewModel.UiDispatcher = navigatorControl.Dispatcher;
 
                 // --- Register the dockable pane BEFORE any document opens ---
                 app.RegisterDockablePane(
