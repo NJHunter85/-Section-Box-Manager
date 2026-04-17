@@ -42,7 +42,10 @@ namespace SectionBoxManager.UI.ZoneNavigator
             ZonesView.Filter = FilterZone;
 
             RefreshCommand   = new RelayCommand(_ => Refresh());
-            OpenZoneCommand  = new RelayCommand(OpenZone, p => p is ZoneRowViewModel z && z.HasView);
+            // Any zone with a valid bounding box can be navigated to -
+            // HasView (a legacy per-zone-View3D check) is no longer required
+            // because OpenZone retargets the shared working view instead.
+            OpenZoneCommand  = new RelayCommand(OpenZone, p => p is ZoneRowViewModel);
             SetStatusCommand = new RelayCommand(SetStatus);
         }
 
@@ -210,15 +213,40 @@ namespace SectionBoxManager.UI.ZoneNavigator
 
         private void OpenZone(object parameter)
         {
-            if (parameter is not ZoneRowViewModel row || !row.HasView) return;
-            var viewId = row.ViewId;
+            if (parameter is not ZoneRowViewModel row) return;
+            var zone = row.Model;
+            if (zone == null) return;
 
             _revit.Enqueue(app =>
             {
                 var uidoc = app.ActiveUIDocument;
-                var view = uidoc?.Document.GetElement(viewId) as View3D;
-                if (view != null)
-                    uidoc.ActiveView = view;
+                var doc = uidoc?.Document;
+                if (doc == null) return;
+
+                // Legacy path: the zone was imported from a user-authored
+                // view via ImportExistingViewsCommand and owns a specific
+                // ViewId. Navigate to that view directly.
+                if (zone.ViewId != null && zone.ViewId != ElementId.InvalidElementId)
+                {
+                    if (doc.GetElement(zone.ViewId) is View3D existing)
+                    {
+                        uidoc.ActiveView = existing;
+                        return;
+                    }
+                    // ViewId present but the element is gone (user deleted
+                    // it, or cleanup ran) - fall through to the working
+                    // view path below.
+                }
+
+                // Working-view path (v0.3+): retarget the shared SBM view.
+                View3D workingView;
+                using (var tx = new Transaction(doc, "SBM: Open Zone"))
+                {
+                    tx.Start();
+                    workingView = ViewFactory.GetWorkingViewForZone(doc, zone);
+                    tx.Commit();
+                }
+                uidoc.ActiveView = workingView;
             });
         }
 

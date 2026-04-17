@@ -192,35 +192,43 @@ namespace SectionBoxManager.Commands
                 return Result.Cancelled;
             }
 
-            // Confirm with user
+            // Confirm with user. Under the working-view model (v0.3+) we
+            // don't create a View3D per zone — zones are stored as pure
+            // spatial metadata in Extensible Storage and navigated via the
+            // shared "SBM: Zone Navigator" view. So the preview text talks
+            // about zones, not views.
             int totalZones = gridAnalysis.TotalBays * levelPairs.Count;
             TaskDialogResult confirm = TaskDialog.Show("Section Box Manager",
                 $"Ready to generate zone preset:\n\n" +
                 $"  Grid bays: {gridAnalysis.TotalBays} " +
-                $"({gridAnalysis.ColumnCount} cols × {gridAnalysis.RowCount} rows)\n" +
+                $"({gridAnalysis.ColumnCount} cols x {gridAnalysis.RowCount} rows)\n" +
                 $"  Floor levels: {levelPairs.Count}\n" +
                 $"  Total zones: {totalZones}\n\n" +
-                $"This will create {totalZones} 3D views with section boxes.\n" +
+                $"Zones are stored as metadata; no 3D views are created.\n" +
+                $"Open the Zone Navigator and click a zone to view it.\n\n" +
                 $"Continue?",
                 TaskDialogCommonButtons.Yes | TaskDialogCommonButtons.No);
 
             if (confirm != TaskDialogResult.Yes) return Result.Cancelled;
 
-            // Generate preset
+            // Generate preset metadata (pure computation, no document mutation).
             var preset = PresetGenerator.FromGridsAndLevels(doc, "Auto Preset");
 
-            // Create all views and save the preset
+            // Persist the preset. Small, fast transaction regardless of
+            // zone count — we only write one Extensible Storage entity.
             using (Transaction tx = new Transaction(doc, "SBM: Generate Zone Preset"))
             {
                 tx.Start();
-                ViewFactory.CreateViewsForPreset(doc, preset);
                 ZoneRegistry.SavePreset(doc, preset);
                 tx.Commit();
             }
 
+            // Refresh the Navigator so the user can see the new zones.
+            App.NavigatorViewModel?.Refresh();
+
             TaskDialog.Show("Section Box Manager",
-                $"Created {preset.Zones.Count} zone views.\n" +
-                $"Open the Zone Navigator panel to manage them.");
+                $"Created preset with {preset.Zones.Count} zones.\n" +
+                $"Open the Zone Navigator panel and click a zone to view it.");
 
             return Result.Succeeded;
         }
@@ -296,15 +304,27 @@ namespace SectionBoxManager.Commands
                 TopElevation = topLevel?.Elevation ?? bottomLevel.Elevation + 20.0,
             };
 
-            View3D newView;
-            using (Transaction tx = new Transaction(doc, "SBM: Create Zone from Plan"))
+            // Working-view model: don't create a new View3D per pick -
+            // retarget the shared "SBM: Zone Navigator" view to this zone's
+            // bounds. If the Navigator has an active preset loaded, append
+            // the zone to it so it appears as a row for later navigation.
+            View3D workingView;
+            var activePreset = App.NavigatorViewModel?.ActivePreset;
+            using (Transaction tx = new Transaction(doc, "SBM: Pick Zone from Plan"))
             {
                 tx.Start();
-                newView = ViewFactory.CreateViewForZone(doc, zone);
+                workingView = ViewFactory.GetWorkingViewForZone(doc, zone);
+
+                if (activePreset != null)
+                {
+                    activePreset.Zones.Add(zone);
+                    ZoneRegistry.SavePreset(doc, activePreset);
+                }
                 tx.Commit();
             }
 
-            uidoc.ActiveView = newView;
+            uidoc.ActiveView = workingView;
+            App.NavigatorViewModel?.Refresh();
             return Result.Succeeded;
         }
     }
@@ -376,7 +396,10 @@ namespace SectionBoxManager.Commands
     }
 
     /// <summary>
-    /// Split the current view's section box into two zones.
+    /// Split the current 3D view's section box in half, retarget the view
+    /// to half A, and (under the working-view model) append a metadata-only
+    /// Zone for half B to the active preset. No new View3D is created;
+    /// the user can navigate to half B later via the Navigator.
     /// </summary>
     [Transaction(TransactionMode.Manual)]
     public class SplitZoneCommand : IExternalCommand
@@ -401,6 +424,8 @@ namespace SectionBoxManager.Commands
             dlg.AddCommandLink(TaskDialogCommandLinkId.CommandLink3, "Split Z (Up/Down)");
 
             TaskDialogResult result = dlg.Show();
+
+            var activePreset = App.NavigatorViewModel?.ActivePreset;
 
             using (Transaction tx = new Transaction(doc, "SBM: Split Zone"))
             {
@@ -431,10 +456,13 @@ namespace SectionBoxManager.Commands
                         return Result.Cancelled;
                 }
 
-                // Resize original to half A
-                ViewFactory.UpdateViewForZone(doc, new Zone { ViewId = view3d.Id, Min = minA, Max = maxA });
+                // Shrink the active view's section box to half A in place.
+                var halfABox = new BoundingBoxXYZ { Min = minA, Max = maxA, Enabled = true };
+                view3d.SetSectionBox(halfABox);
 
-                // Create new view for half B
+                // Half B becomes a metadata-only Zone. No View3D created -
+                // the user navigates to it via the Navigator, which will
+                // retarget the shared working view.
                 var dummyLevel = LevelService.FindByElevation(doc, minB.Z);
                 var zoneB = new Zone
                 {
@@ -444,10 +472,91 @@ namespace SectionBoxManager.Commands
                     BottomLevelName = dummyLevel?.Name ?? "Unknown",
                     TopLevelName = "Split",
                 };
-                ViewFactory.CreateViewForZone(doc, zoneB);
+
+                if (activePreset != null)
+                {
+                    activePreset.Zones.Add(zoneB);
+                    ZoneRegistry.SavePreset(doc, activePreset);
+                }
 
                 tx.Commit();
             }
+
+            App.NavigatorViewModel?.Refresh();
+            return Result.Succeeded;
+        }
+    }
+
+    /// <summary>
+    /// Delete every legacy auto-generated SBM view from the Project Browser.
+    /// Matches views whose name starts with <c>SBM_</c> (underscore), so
+    /// the shared <c>SBM: Zone Navigator</c> working view (colon) is
+    /// preserved. Zone metadata in Extensible Storage is untouched —
+    /// cleanup is purely cosmetic and non-destructive.
+    ///
+    /// Intended as a one-time migration for projects that were generated
+    /// under the pre-v0.3 "view per zone" model and now have hundreds of
+    /// stale SBM_* views cluttering the browser.
+    /// </summary>
+    [Transaction(TransactionMode.Manual)]
+    public class CleanupAutoGeneratedViewsCommand : IExternalCommand
+    {
+        public Result Execute(ExternalCommandData commandData, ref string message, ElementSet elements)
+        {
+            Document doc = commandData.Application.ActiveUIDocument.Document;
+
+            var stale = ViewFactory.FindAutoGeneratedViews(doc);
+            if (stale.Count == 0)
+            {
+                TaskDialog.Show("Section Box Manager",
+                    "No auto-generated SBM views found.\n\n" +
+                    "Looking for 3D views whose name starts with 'SBM_'.");
+                return Result.Cancelled;
+            }
+
+            var confirm = TaskDialog.Show("Section Box Manager - Cleanup",
+                $"Found {stale.Count} auto-generated SBM view(s).\n\n" +
+                $"These will be deleted from the Project Browser. Zone metadata " +
+                $"in Extensible Storage is not affected - you can still navigate " +
+                $"to every zone via the Zone Navigator.\n\n" +
+                $"Continue?",
+                TaskDialogCommonButtons.Yes | TaskDialogCommonButtons.No);
+
+            if (confirm != TaskDialogResult.Yes) return Result.Cancelled;
+
+            // Clear stale ViewIds on zones across every preset in the document.
+            // Do this in the same transaction so a rollback leaves presets
+            // consistent with the views that actually exist.
+            var presets = ZoneRegistry.LoadAllPresets(doc);
+            var staleIds = new HashSet<ElementId>(stale.Select(v => v.Id));
+
+            int zonesCleared = 0;
+            foreach (var preset in presets)
+            {
+                foreach (var zone in preset.Zones)
+                {
+                    if (zone.ViewId != null && staleIds.Contains(zone.ViewId))
+                    {
+                        zone.ViewId = ElementId.InvalidElementId;
+                        zonesCleared++;
+                    }
+                }
+            }
+
+            using (Transaction tx = new Transaction(doc, "SBM: Cleanup Auto-Generated Views"))
+            {
+                tx.Start();
+                doc.Delete(stale.Select(v => v.Id).ToList());
+                foreach (var preset in presets)
+                    ZoneRegistry.SavePreset(doc, preset);
+                tx.Commit();
+            }
+
+            App.NavigatorViewModel?.Refresh();
+
+            TaskDialog.Show("Section Box Manager - Cleanup",
+                $"Deleted {stale.Count} view(s).\n" +
+                $"Cleared ViewId on {zonesCleared} zone(s) across {presets.Count} preset(s).");
 
             return Result.Succeeded;
         }
