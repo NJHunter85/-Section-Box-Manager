@@ -324,6 +324,15 @@ namespace SectionBoxManager.Commands
             }
 
             uidoc.ActiveView = workingView;
+            // Reframe the camera so the section box fills the screen
+            // (Revit keeps the default isometric camera on SetSectionBox).
+            try
+            {
+                var uiView = uidoc.GetOpenUIViews()
+                    .FirstOrDefault(uv => uv.ViewId == workingView.Id);
+                uiView?.ZoomToFit();
+            }
+            catch { /* best-effort polish */ }
             App.NavigatorViewModel?.Refresh();
             return Result.Succeeded;
         }

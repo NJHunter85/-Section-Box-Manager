@@ -270,6 +270,7 @@ namespace SectionBoxManager.UI.ZoneNavigator
                     if (doc.GetElement(zone.ViewId) is View3D existing)
                     {
                         uidoc.ActiveView = existing;
+                        ZoomToFit(uidoc, existing);
                         return;
                     }
                     // ViewId present but the element is gone (user deleted
@@ -286,7 +287,32 @@ namespace SectionBoxManager.UI.ZoneNavigator
                     tx.Commit();
                 }
                 uidoc.ActiveView = workingView;
+                ZoomToFit(uidoc, workingView);
             });
+        }
+
+        /// <summary>
+        /// Reframe the view's camera so the section box fills the UIView.
+        /// Revit's default isometric camera stays put when you call
+        /// <c>SetSectionBox</c>, so without this the view is correctly
+        /// clipped but may be showing empty sky from the wrong angle.
+        /// </summary>
+        private static void ZoomToFit(UIDocument uidoc, Autodesk.Revit.DB.View view)
+        {
+            if (uidoc == null || view == null) return;
+            try
+            {
+                var uiView = uidoc.GetOpenUIViews()
+                    .FirstOrDefault(uv => uv.ViewId == view.Id);
+                uiView?.ZoomToFit();
+            }
+            catch
+            {
+                // ZoomToFit is a best-effort polish step; don't let it
+                // break the navigation action if Revit refuses it (e.g.
+                // the view just activated and its UIView isn't quite
+                // materialised yet on this API tick).
+            }
         }
 
         private void SetStatus(object parameter)
