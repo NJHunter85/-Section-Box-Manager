@@ -152,7 +152,7 @@ namespace SectionBoxManager
                     LongDescription = "One-time migration for projects generated under " +
                         "the pre-v0.3 'view per zone' model. Deletes every 3D view named " +
                         "SBM_* from the Project Browser. Zone metadata is preserved; the " +
-                        "shared 'SBM: Zone Navigator' working view is not touched.",
+                        "shared 'SBM - Zone Navigator' working view is not touched.",
                 });
 
                 return Result.Succeeded;

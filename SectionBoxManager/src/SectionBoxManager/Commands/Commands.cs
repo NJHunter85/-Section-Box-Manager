@@ -195,7 +195,7 @@ namespace SectionBoxManager.Commands
             // Confirm with user. Under the working-view model (v0.3+) we
             // don't create a View3D per zone — zones are stored as pure
             // spatial metadata in Extensible Storage and navigated via the
-            // shared "SBM: Zone Navigator" view. So the preview text talks
+            // shared "SBM - Zone Navigator" view. So the preview text talks
             // about zones, not views.
             int totalZones = gridAnalysis.TotalBays * levelPairs.Count;
             TaskDialogResult confirm = TaskDialog.Show("Section Box Manager",
@@ -305,7 +305,7 @@ namespace SectionBoxManager.Commands
             };
 
             // Working-view model: don't create a new View3D per pick -
-            // retarget the shared "SBM: Zone Navigator" view to this zone's
+            // retarget the shared "SBM - Zone Navigator" view to this zone's
             // bounds. If the Navigator has an active preset loaded, append
             // the zone to it so it appears as a row for later navigation.
             View3D workingView;
@@ -490,8 +490,8 @@ namespace SectionBoxManager.Commands
     /// <summary>
     /// Delete every legacy auto-generated SBM view from the Project Browser.
     /// Matches views whose name starts with <c>SBM_</c> (underscore), so
-    /// the shared <c>SBM: Zone Navigator</c> working view (colon) is
-    /// preserved. Zone metadata in Extensible Storage is untouched —
+    /// the shared <c>SBM - Zone Navigator</c> working view is
+    /// preserved. Zone metadata in Extensible Storage is untouched -
     /// cleanup is purely cosmetic and non-destructive.
     ///
     /// Intended as a one-time migration for projects that were generated
