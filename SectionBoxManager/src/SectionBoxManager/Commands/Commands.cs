@@ -167,6 +167,153 @@ namespace SectionBoxManager.Commands
     }
 
     /// <summary>
+    /// Write the active preset's user-mutable progress state (zone
+    /// status + ownership, per-clash resolution marks + notes) to a
+    /// JSON file the user picks. Belt-and-suspenders backup against
+    /// Extensible Storage loss; not a replacement for the ES round-trip.
+    /// </summary>
+    [Transaction(TransactionMode.ReadOnly)]
+    public class ExportProgressSnapshotCommand : IExternalCommand
+    {
+        public Result Execute(ExternalCommandData commandData, ref string message, ElementSet elements)
+        {
+            Document doc = commandData.Application.ActiveUIDocument.Document;
+
+            var presets = ZoneRegistry.LoadAllPresets(doc);
+            if (presets.Count == 0)
+            {
+                TaskDialog.Show("Section Box Manager",
+                    "No presets to export. Generate or import a preset first.");
+                return Result.Cancelled;
+            }
+
+            // If the Navigator has an active preset use that; otherwise
+            // fall back to the first preset in the doc.
+            var preset = App.NavigatorViewModel?.ActivePreset ?? presets[0];
+
+            var dlg = new Microsoft.Win32.SaveFileDialog
+            {
+                Title = "Export Progress Snapshot",
+                Filter = "JSON snapshot (*.json)|*.json|All files (*.*)|*.*",
+                DefaultExt = "json",
+                FileName = $"sbm-progress-{Sanitize(preset.Name)}-{DateTime.Now:yyyyMMdd-HHmm}.json",
+            };
+            if (dlg.ShowDialog() != true) return Result.Cancelled;
+
+            string user = commandData.Application.Application.Username ?? Environment.UserName;
+            var snap = ProgressSnapshotService.Build(preset, user);
+
+            try { ProgressSnapshotService.WriteToFile(snap, dlg.FileName); }
+            catch (Exception ex)
+            {
+                message = $"Failed to write snapshot: {ex.Message}";
+                return Result.Failed;
+            }
+
+            int totalClashes = snap.Zones.Sum(z => z.Clashes.Count);
+            TaskDialog.Show("Section Box Manager",
+                $"Exported progress snapshot.\n\n" +
+                $"  File:          {dlg.FileName}\n" +
+                $"  Preset:        {preset.Name}\n" +
+                $"  Zones w/ state: {snap.Zones.Count}\n" +
+                $"  Clash marks:    {totalClashes}");
+
+            return Result.Succeeded;
+        }
+
+        private static string Sanitize(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return "preset";
+            var invalid = System.IO.Path.GetInvalidFileNameChars();
+            var sb = new System.Text.StringBuilder(s.Length);
+            foreach (var ch in s) sb.Append(Array.IndexOf(invalid, ch) >= 0 ? '_' : ch);
+            return sb.ToString();
+        }
+    }
+
+    /// <summary>
+    /// Restore user-mutable progress state from a JSON snapshot onto
+    /// the active preset. Matches zones by name and clashes by
+    /// Navisworks GUID; warns when the snapshot's PresetId doesn't
+    /// match the current preset (user can proceed at their own risk).
+    /// </summary>
+    [Transaction(TransactionMode.Manual)]
+    public class ImportProgressSnapshotCommand : IExternalCommand
+    {
+        public Result Execute(ExternalCommandData commandData, ref string message, ElementSet elements)
+        {
+            Document doc = commandData.Application.ActiveUIDocument.Document;
+
+            var presets = ZoneRegistry.LoadAllPresets(doc);
+            if (presets.Count == 0)
+            {
+                TaskDialog.Show("Section Box Manager",
+                    "No preset loaded. Generate or import a preset first, then import the snapshot onto it.");
+                return Result.Cancelled;
+            }
+
+            var preset = App.NavigatorViewModel?.ActivePreset ?? presets[0];
+
+            var dlg = new Microsoft.Win32.OpenFileDialog
+            {
+                Title = "Import Progress Snapshot",
+                Filter = "JSON snapshot (*.json)|*.json|All files (*.*)|*.*",
+                DefaultExt = "json",
+            };
+            if (dlg.ShowDialog() != true) return Result.Cancelled;
+
+            ProgressSnapshot snap;
+            try { snap = ProgressSnapshotService.ReadFromFile(dlg.FileName); }
+            catch (Exception ex)
+            {
+                message = $"Failed to read snapshot: {ex.Message}";
+                return Result.Failed;
+            }
+
+            if (snap.Version != ProgressSnapshotService.CurrentVersion)
+            {
+                TaskDialog.Show("Section Box Manager",
+                    $"Snapshot version {snap.Version} is not supported by this addin " +
+                    $"(expected version {ProgressSnapshotService.CurrentVersion}).");
+                return Result.Cancelled;
+            }
+
+            if (snap.PresetId != preset.PresetId)
+            {
+                var proceed = TaskDialog.Show("Section Box Manager",
+                    $"This snapshot was taken from a different preset:\n\n" +
+                    $"  Snapshot preset: {snap.PresetName}  ({snap.PresetId})\n" +
+                    $"  Current preset:  {preset.Name}  ({preset.PresetId})\n\n" +
+                    $"Apply anyway? Zones are matched by name and clashes by " +
+                    $"Navisworks GUID - overlap will be restored, the rest skipped.",
+                    TaskDialogCommonButtons.Yes | TaskDialogCommonButtons.No);
+                if (proceed != TaskDialogResult.Yes) return Result.Cancelled;
+            }
+
+            var apply = ProgressSnapshotService.Apply(preset, snap);
+
+            using (var tx = new Transaction(doc, "SBM: Import Progress Snapshot"))
+            {
+                tx.Start();
+                ZoneRegistry.SavePreset(doc, preset);
+                tx.Commit();
+            }
+
+            App.NavigatorViewModel?.Refresh();
+
+            TaskDialog.Show("Section Box Manager",
+                $"Imported progress snapshot.\n\n" +
+                $"  Preset match:      {(apply.PresetIdMatched ? "yes" : "no (applied by name)")}\n" +
+                $"  Zones updated:     {apply.ZonesUpdated}\n" +
+                $"  Clashes updated:   {apply.ClashesUpdated}\n" +
+                $"  Zones skipped:     {apply.SkippedZonesMissing}\n" +
+                $"  Clashes skipped:   {apply.SkippedClashesMissing}");
+
+            return Result.Succeeded;
+        }
+    }
+
+    /// <summary>
     /// Generate a zone preset from the model's grids and levels.
     /// This is typically the first command a user runs.
     /// </summary>

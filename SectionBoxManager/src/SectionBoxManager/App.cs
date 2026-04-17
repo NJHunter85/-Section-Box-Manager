@@ -127,6 +127,31 @@ namespace SectionBoxManager
                         "and saves the result into the active preset.",
                 });
 
+                coordPanel.AddItem(new PushButtonData(
+                    "SBM_ExportProgress",
+                    "Export\nProgress",
+                    AssemblyPath,
+                    "SectionBoxManager.Commands.ExportProgressSnapshotCommand")
+                {
+                    ToolTip = "Save a JSON snapshot of per-zone and per-clash progress",
+                    LongDescription = "Writes zone status, ownership, and per-clash " +
+                        "resolution marks + notes for the active preset to a JSON file. " +
+                        "Useful as a backup or to hand off progress to another workstation.",
+                });
+
+                coordPanel.AddItem(new PushButtonData(
+                    "SBM_ImportProgress",
+                    "Import\nProgress",
+                    AssemblyPath,
+                    "SectionBoxManager.Commands.ImportProgressSnapshotCommand")
+                {
+                    ToolTip = "Restore progress from a JSON snapshot",
+                    LongDescription = "Applies a previously-exported snapshot onto the " +
+                        "active preset. Zones match by name, clashes match by Navisworks " +
+                        "GUID. Safe to re-run; only fields present in the snapshot are " +
+                        "written back.",
+                });
+
                 // --- EDIT panel ---
                 RibbonPanel editPanel = app.CreateRibbonPanel(tabName, "Edit");
 
