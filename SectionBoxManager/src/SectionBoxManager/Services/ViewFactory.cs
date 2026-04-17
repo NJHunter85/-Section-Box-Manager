@@ -63,6 +63,11 @@ namespace SectionBoxManager.Services
             View3D view = View3D.CreateIsometric(doc, vft.Id);
             view.Name = WorkingViewName;
             view.DetailLevel = ViewDetailLevel.Fine;
+            // Make sure section-box clipping is on by default for this
+            // view so the first call to ApplyZoneToView produces a
+            // clipped result without a second round trip.
+            if (!view.IsSectionBoxActive)
+                view.IsSectionBoxActive = true;
             EnsureLevelsVisible(doc, view);
             return view;
         }
@@ -79,7 +84,15 @@ namespace SectionBoxManager.Services
             if (zone == null) throw new ArgumentNullException(nameof(zone));
 
             var box = zone.ToBoundingBox();
+            box.Enabled = true;  // redundant with Zone.ToBoundingBox but explicit for clarity
             view.SetSectionBox(box);
+
+            // SetSectionBox sets the geometry but does NOT reliably flip
+            // View3D.IsSectionBoxActive to true on views where the user
+            // (or a view template) previously toggled it off. Force it
+            // on every navigation so the clip actually takes effect.
+            if (!view.IsSectionBoxActive)
+                view.IsSectionBoxActive = true;
         }
 
         /// <summary>
