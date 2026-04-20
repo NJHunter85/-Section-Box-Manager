@@ -469,6 +469,38 @@ namespace SectionBoxManager.Commands
             // Generate preset metadata (pure computation, no document mutation).
             var preset = PresetGenerator.FromGridsAndLevels(doc, "Auto Preset");
 
+            // Sanity check: do the grid-derived zones actually overlap
+            // the model's native geometry in plan? If not, the user
+            // has a coordinate-frame mismatch (linked-file origin,
+            // project-base/survey-point offset, or grids imported at
+            // a stale reference). Warn before saving so they can
+            // investigate instead of wondering why "jump to zone"
+            // shows an empty section box floating in space.
+            if (preset.MasterMin != null && preset.MasterMax != null
+                && preset.ModelBoundsMin != null && preset.ModelBoundsMax != null
+                && ModelExtentsService.IsDisjointXY(
+                    preset.MasterMin, preset.MasterMax,
+                    preset.ModelBoundsMin, preset.ModelBoundsMax))
+            {
+                var warn = new TaskDialog("Section Box Manager — Coordinate Mismatch")
+                {
+                    MainInstruction = "Zones do not overlap the model geometry.",
+                    MainContent =
+                        "The grid-derived zone extents are in a different region of space " +
+                        "than the model's native geometry. Section boxes generated from " +
+                        "this preset will clip empty space, not the building.\n\n" +
+                        $"Zone extents (XY):   {FmtXY(preset.MasterMin)} to {FmtXY(preset.MasterMax)}\n" +
+                        $"Model extents (XY):  {FmtXY(preset.ModelBoundsMin)} to {FmtXY(preset.ModelBoundsMax)}\n\n" +
+                        "Common causes: linked-file origin offset, project-base vs survey-point " +
+                        "mismatch, or grids copied from a different reference.\n\n" +
+                        "Save the preset anyway? You can open the Zone Map to see the " +
+                        "model outline vs. the zone layout and diagnose from there.",
+                    CommonButtons = TaskDialogCommonButtons.Yes | TaskDialogCommonButtons.No,
+                    DefaultButton = TaskDialogResult.No,
+                };
+                if (warn.Show() != TaskDialogResult.Yes) return Result.Cancelled;
+            }
+
             // Persist the preset. Small, fast transaction regardless of
             // zone count — we only write one Extensible Storage entity.
             using (Transaction tx = new Transaction(doc, "SBM: Generate Zone Preset"))
@@ -487,6 +519,10 @@ namespace SectionBoxManager.Commands
 
             return Result.Succeeded;
         }
+
+        private static string FmtXY(XYZ p) => p == null
+            ? "(null)"
+            : $"({p.X:N0}, {p.Y:N0})";
     }
 
     /// <summary>
@@ -747,6 +783,137 @@ namespace SectionBoxManager.Commands
             }
 
             App.NavigatorViewModel?.Refresh();
+            return Result.Succeeded;
+        }
+    }
+
+    /// <summary>
+    /// Shift the active preset's zones, master bounds, grid positions,
+    /// levels, and all clash locations by a uniform translation so the
+    /// aggregate lands on top of the model's native geometry.
+    ///
+    /// Purpose: fix the "section box shows in empty space" class of
+    /// problems that happens when grids were imported / placed in a
+    /// coordinate frame offset from where the building geometry
+    /// actually lives (linked-file origins, base/survey point
+    /// mismatches). Running this aligns the abstract preset with the
+    /// concrete geometry without forcing a full regenerate (so clash
+    /// assignments and user status / notes survive).
+    ///
+    /// The translation is computed from center-to-center of zone
+    /// MasterMin/Max vs. <see cref="ModelExtentsService.Compute"/>.
+    /// Pure translation — no rotation, no scale — because the issue
+    /// is always a plain offset in practice.
+    /// </summary>
+    [Transaction(TransactionMode.Manual)]
+    public class AlignPresetToModelCommand : IExternalCommand
+    {
+        public Result Execute(ExternalCommandData commandData, ref string message, ElementSet elements)
+        {
+            Document doc = commandData.Application.ActiveUIDocument.Document;
+
+            var preset = App.NavigatorViewModel?.ActivePreset
+                         ?? ZoneRegistry.LoadAllPresets(doc).FirstOrDefault();
+            if (preset == null)
+            {
+                TaskDialog.Show("Section Box Manager",
+                    "No preset loaded. Generate or import a preset first.");
+                return Result.Cancelled;
+            }
+
+            if (preset.MasterMin == null || preset.MasterMax == null)
+            {
+                TaskDialog.Show("Section Box Manager",
+                    "Active preset has no master bounds (generated under an older version?). " +
+                    "Regenerate to populate them, or align manually.");
+                return Result.Cancelled;
+            }
+
+            var (modelMin, modelMax) = ModelExtentsService.Compute(doc);
+            if (modelMin == null || modelMax == null)
+            {
+                TaskDialog.Show("Section Box Manager",
+                    "Could not sample model geometry. The project has no walls, floors, " +
+                    "roofs, columns, or structural framing to reference.");
+                return Result.Cancelled;
+            }
+
+            // Pure translation: move the zones' center onto the model's.
+            var zoneCenter  = (preset.MasterMin + preset.MasterMax) * 0.5;
+            var modelCenter = (modelMin + modelMax) * 0.5;
+            var delta = modelCenter - zoneCenter;
+
+            // Short-circuit if the preset is already aligned within one
+            // foot in every axis. Avoids a no-op save + a pointless
+            // "aligned" toast.
+            if (Math.Abs(delta.X) < 1.0 && Math.Abs(delta.Y) < 1.0 && Math.Abs(delta.Z) < 1.0)
+            {
+                TaskDialog.Show("Section Box Manager",
+                    "Preset is already aligned with the model (delta < 1 ft on every axis). " +
+                    "No changes needed.");
+                return Result.Cancelled;
+            }
+
+            int totalClashes = preset.Zones.Sum(z => z.Clashes?.Count ?? 0);
+            var confirm = new TaskDialog("Section Box Manager — Align Preset to Model")
+            {
+                MainInstruction = "Align preset zones to model geometry?",
+                MainContent =
+                    $"Current zone center:  ({zoneCenter.X:N2}, {zoneCenter.Y:N2}, {zoneCenter.Z:N2}) ft\n" +
+                    $"Model center:         ({modelCenter.X:N2}, {modelCenter.Y:N2}, {modelCenter.Z:N2}) ft\n" +
+                    $"Translation to apply: ({delta.X:N2}, {delta.Y:N2}, {delta.Z:N2}) ft\n\n" +
+                    $"Shifts {preset.Zones.Count} zones, {totalClashes} clashes, " +
+                    $"{preset.ColumnPositions.Count}x{preset.RowPositions.Count} grid positions, " +
+                    $"and {preset.Levels.Count} levels.\n\n" +
+                    "User status, ownership, and per-clash resolution marks are preserved.\n\n" +
+                    "Continue?",
+                CommonButtons = TaskDialogCommonButtons.Yes | TaskDialogCommonButtons.No,
+                DefaultButton = TaskDialogResult.No,
+            };
+            if (confirm.Show() != TaskDialogResult.Yes) return Result.Cancelled;
+
+            // Translate everything spatial. XY/Z components of delta are
+            // applied per-axis to scalars (column X, row Y, level Z).
+            foreach (var zone in preset.Zones)
+            {
+                if (zone.Min != null) zone.Min = zone.Min + delta;
+                if (zone.Max != null) zone.Max = zone.Max + delta;
+                zone.BottomElevation += delta.Z;
+                zone.TopElevation    += delta.Z;
+                if (zone.Clashes != null)
+                    foreach (var c in zone.Clashes)
+                        if (c.Location != null)
+                            c.Location = c.Location + delta;
+            }
+            preset.MasterMin = preset.MasterMin + delta;
+            preset.MasterMax = preset.MasterMax + delta;
+            for (int i = 0; i < preset.ColumnPositions.Count; i++)
+                preset.ColumnPositions[i] += delta.X;
+            for (int i = 0; i < preset.RowPositions.Count; i++)
+                preset.RowPositions[i] += delta.Y;
+            foreach (var lvl in preset.Levels)
+                lvl.Elevation += delta.Z;
+
+            // Stamp the (unchanged) model bounds so older presets carry
+            // them forward after the align - lets the Zone Map render
+            // the backdrop from the preset without recomputing.
+            preset.ModelBoundsMin = modelMin;
+            preset.ModelBoundsMax = modelMax;
+
+            using (Transaction tx = new Transaction(doc, "SBM: Align Preset to Model"))
+            {
+                tx.Start();
+                ZoneRegistry.SavePreset(doc, preset);
+                tx.Commit();
+            }
+
+            App.NavigatorViewModel?.Refresh();
+
+            TaskDialog.Show("Section Box Manager",
+                $"Aligned preset '{preset.Name}' to model geometry.\n" +
+                $"Translated {preset.Zones.Count} zones by " +
+                $"({delta.X:N2}, {delta.Y:N2}, {delta.Z:N2}) ft.");
+
             return Result.Succeeded;
         }
     }

@@ -82,6 +82,18 @@ namespace SectionBoxManager.Services
         /// Intended to be called on the shared working view between user
         /// navigations; works on any <c>View3D</c> though.
         /// Must be called inside a Transaction.
+        ///
+        /// Deliberately does NOT reorient the camera. The user's angle,
+        /// visual style, and zoom are preserved; only the clip region
+        /// changes. The caller's <c>UIView.ZoomToFit</c> reframes the
+        /// remaining geometry.
+        ///
+        /// A prior revision forced a canonical iso camera angle here in
+        /// an attempt to guarantee the clipped volume was in frame. It
+        /// produced empty frames in real projects because the hard-coded
+        /// angle + scaled-distance eye position could land outside the
+        /// section box, so removing it restored "change the bounds only"
+        /// as the working behaviour.
         /// </summary>
         public static void ApplyZoneToView(View3D view, Zone zone)
         {
@@ -99,55 +111,9 @@ namespace SectionBoxManager.Services
             if (!view.IsSectionBoxActive)
                 view.IsSectionBoxActive = true;
 
-            // Point the camera at the zone center from a standard
-            // architectural iso angle. Without this, the view's camera
-            // stays wherever it was (often left over from a previous
-            // zone on the far side of the building), so the section box
-            // clips correctly but the frame shows empty white space.
-            OrientCameraToZone(view, zone);
-
-            // Regenerate the document so the clip + camera changes take
-            // effect on the current frame, not the next idle tick.
+            // Regenerate the document so the clip takes effect on the
+            // current frame, not the next idle tick.
             view.Document.Regenerate();
-        }
-
-        /// <summary>
-        /// Repoint the view's camera at the zone center from a canonical
-        /// north-east / above isometric angle, at a distance scaled to
-        /// the zone's diagonal so the clipped geometry fills the frame.
-        /// Preserves nothing of the prior camera orientation - the whole
-        /// point of a navigation click is "take me to this zone".
-        /// </summary>
-        public static void OrientCameraToZone(View3D view, Zone zone)
-        {
-            if (view == null || zone == null) return;
-            if (zone.Min == null || zone.Max == null) return;
-
-            var center = new XYZ(
-                (zone.Min.X + zone.Max.X) / 2,
-                (zone.Min.Y + zone.Max.Y) / 2,
-                (zone.Min.Z + zone.Max.Z) / 2);
-
-            var size = zone.Max - zone.Min;
-            double diag = size.GetLength();
-            // Keep camera a reasonable distance away even for tiny zones,
-            // otherwise the camera ends up inside geometry.
-            double dist = Math.Max(diag * 1.6, 30.0);
-
-            // Canonical architectural iso: camera high, east, and north
-            // of the target, looking back south-west and slightly down.
-            var offsetDir = new XYZ(1, -1, 0.8).Normalize();
-            var eye = center + offsetDir * dist;
-            var forward = -offsetDir;
-
-            // Up must be orthogonal to forward. Start from world Z and
-            // remove the component along forward.
-            var worldUp = XYZ.BasisZ;
-            var up = worldUp - worldUp.DotProduct(forward) * forward;
-            if (up.GetLength() < 1e-6) up = XYZ.BasisY; // pathological fallback
-            up = up.Normalize();
-
-            view.SetOrientation(new ViewOrientation3D(eye, up, forward));
         }
 
         /// <summary>

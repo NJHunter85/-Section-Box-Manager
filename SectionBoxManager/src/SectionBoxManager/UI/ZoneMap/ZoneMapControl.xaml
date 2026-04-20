@@ -12,6 +12,7 @@
 
     <UserControl.Resources>
         <local:ZoneColorModeConverter x:Key="ZoneColorMode"/>
+        <BooleanToVisibilityConverter x:Key="BoolToVis"/>
     </UserControl.Resources>
 
     <DockPanel LastChildFill="True" Margin="4">
@@ -86,6 +87,22 @@
                         <TranslateTransform x:Name="SurfaceTranslate" X="0"   Y="0"/>
                     </TransformGroup>
                 </Canvas.RenderTransform>
+
+                <!-- Building outline backdrop: rendered in world coords
+                     beneath the zone items so users can see where zones
+                     sit relative to the actual model geometry. Only
+                     populated when the active preset has ModelBoundsMin/
+                     Max (Generate Preset snapshots these). Older presets
+                     simply don't show the backdrop. -->
+                <Border Canvas.Left="{Binding ModelOutline.CanvasLeft}"
+                        Canvas.Top="{Binding ModelOutline.CanvasTop}"
+                        Width="{Binding ModelOutline.WorldWidth}"
+                        Height="{Binding ModelOutline.WorldDepth}"
+                        Background="#14000000"
+                        BorderBrush="#66888888"
+                        BorderThickness="0.25"
+                        IsHitTestVisible="False"
+                        Visibility="{Binding HasModelOutline, Converter={StaticResource BoolToVis}}"/>
 
                 <ItemsControl ItemsSource="{Binding MapItems}">
                     <ItemsControl.ItemsPanel>
