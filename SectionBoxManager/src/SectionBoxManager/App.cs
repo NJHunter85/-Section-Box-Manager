@@ -204,6 +204,19 @@ namespace SectionBoxManager
                 });
 
                 editPanel.AddItem(new PushButtonData(
+                    "SBM_AlignPreset",
+                    "Align\nto Model",
+                    AssemblyPath,
+                    "SectionBoxManager.Commands.AlignPresetToModelCommand")
+                {
+                    ToolTip = "Shift the preset onto the model geometry",
+                    LongDescription = "Fixes 'section box shows in empty space' by " +
+                        "translating every zone, clash, grid position, and level so the " +
+                        "preset's center matches the model's geometric center. " +
+                        "Pure translation — clash assignments and user status survive.",
+                });
+
+                editPanel.AddItem(new PushButtonData(
                     "SBM_CleanupViews",
                     "Cleanup\nViews",
                     AssemblyPath,

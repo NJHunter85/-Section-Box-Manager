@@ -63,6 +63,13 @@ namespace SectionBoxManager.Services
                     allLevels.Last().Elevation + zPadding);
             }
 
+            // Snapshot the model's native-geometry bounds so the Zone
+            // Map can render a spatial backdrop and the generator can
+            // flag disjoint-from-model layouts upfront.
+            var (modelMin, modelMax) = ModelExtentsService.Compute(doc);
+            preset.ModelBoundsMin = modelMin;
+            preset.ModelBoundsMax = modelMax;
+
             // Generate zones: one per grid bay per level pair
             foreach (var (bottom, top) in levelPairs)
             {

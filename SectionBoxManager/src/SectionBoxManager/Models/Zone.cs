@@ -206,6 +206,21 @@ namespace SectionBoxManager.Models
         public XYZ MasterMin { get; set; }
         public XYZ MasterMax { get; set; }
 
+        /// <summary>
+        /// Axis-aligned bounding box of the model's native building
+        /// geometry at the time this preset was generated. Captured
+        /// once so the Zone Map can render it as a spatial-context
+        /// backdrop (and so the generator can warn when zone extents
+        /// don't overlap the actual model). Null on older presets
+        /// that pre-date the outline feature.
+        /// </summary>
+        public XYZ ModelBoundsMin { get; set; }
+
+        /// <summary>
+        /// See <see cref="ModelBoundsMin"/>.
+        /// </summary>
+        public XYZ ModelBoundsMax { get; set; }
+
         // Grid definition (derived from Revit grids or user-defined)
         public List<string> ColumnNames { get; set; } = new();  // ["A","B","C","D","E"]
         public List<double> ColumnPositions { get; set; } = new(); // X coords of grid lines
