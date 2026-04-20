@@ -64,6 +64,24 @@
                     Command="{Binding RefreshCommand}"/>
         </Grid>
 
+        <!-- Level filter: shared with the Zone Map pane -->
+        <Grid DockPanel.Dock="Top" Margin="0,0,0,6">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+
+            <TextBlock Grid.Column="0"
+                       Text="Level:"
+                       VerticalAlignment="Center"
+                       Margin="0,0,6,0"/>
+
+            <ComboBox Grid.Column="1"
+                      ItemsSource="{Binding AvailableLevels}"
+                      SelectedItem="{Binding SelectedLevelFilter, Mode=TwoWay}"
+                      ToolTip="Filter zones to a single level (shared with the Zone Map pane)"/>
+        </Grid>
+
         <!-- Search -->
         <Grid DockPanel.Dock="Top" Margin="0,0,0,6">
             <TextBox x:Name="SearchBox"

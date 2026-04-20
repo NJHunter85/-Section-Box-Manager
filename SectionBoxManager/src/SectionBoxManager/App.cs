@@ -3,6 +3,7 @@ using System.IO;
 using System.Reflection;
 using Autodesk.Revit.UI;
 using SectionBoxManager.Services;
+using SectionBoxManager.UI.ZoneMap;
 using SectionBoxManager.UI.ZoneNavigator;
 
 namespace SectionBoxManager
@@ -28,6 +29,14 @@ namespace SectionBoxManager
         /// </summary>
         public static NavigatorViewModel NavigatorViewModel { get; private set; }
 
+        /// <summary>
+        /// View-model for the Zone Map pane. Composes over
+        /// <see cref="NavigatorViewModel"/> (subscribes to its Zones
+        /// collection and selection / level-filter changes). Held
+        /// statically for symmetry with the navigator VM.
+        /// </summary>
+        public static ZoneMapViewModel ZoneMapViewModel { get; private set; }
+
         public Result OnStartup(UIControlledApplication app)
         {
             try
@@ -49,6 +58,19 @@ namespace SectionBoxManager
                     ZoneNavigatorPaneProvider.PaneId,
                     ZoneNavigatorPaneProvider.Title,
                     new ZoneNavigatorPaneProvider(navigatorControl));
+
+                // --- Zone Map pane (must be built AFTER NavigatorViewModel
+                // exists because the map VM subscribes to the navigator VM
+                // on construction) ---
+                ZoneMapViewModel = new ZoneMapViewModel(NavigatorViewModel);
+                var zoneMapControl = new ZoneMapControl
+                {
+                    DataContext = ZoneMapViewModel
+                };
+                app.RegisterDockablePane(
+                    ZoneMapPaneProvider.PaneId,
+                    ZoneMapPaneProvider.Title,
+                    new ZoneMapPaneProvider(zoneMapControl));
 
                 // Auto-refresh the VM whenever a document is opened.
                 app.ControlledApplication.DocumentOpened += (_, __) =>
@@ -109,6 +131,20 @@ namespace SectionBoxManager
                     LongDescription = "Shows the dockable Zone Navigator listing every zone " +
                         "in the active preset. Double-click a row to open its 3D view; " +
                         "right-click to change status.",
+                });
+
+                navPanel.AddItem(new PushButtonData(
+                    "SBM_ShowZoneMap",
+                    "Zone\nMap",
+                    AssemblyPath,
+                    "SectionBoxManager.Commands.ShowZoneMapCommand")
+                {
+                    ToolTip = "Open the 2D birds-eye Zone Map panel",
+                    LongDescription = "Shows every zone in the active preset as a rectangle " +
+                        "at its real-world X/Y coordinates. Useful for large civil / site " +
+                        "layouts like data-center campuses. Click to select, double-click " +
+                        "to navigate the 3D view. Shares selection and level filter with " +
+                        "the Zone Navigator.",
                 });
 
                 // --- COORDINATE panel ---

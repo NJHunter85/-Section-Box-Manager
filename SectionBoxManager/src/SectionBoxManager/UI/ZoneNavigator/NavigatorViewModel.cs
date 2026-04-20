@@ -49,6 +49,18 @@ namespace SectionBoxManager.UI.ZoneNavigator
         /// </summary>
         public ObservableCollection<ClashRowViewModel> SelectedZoneClashes { get; } = new();
 
+        /// <summary>
+        /// Distinct level names available in the active preset, plus a
+        /// leading "All levels" sentinel entry. Shared between the list
+        /// pane's level-filter ComboBox and the map pane's level filter,
+        /// so choosing a level in either place filters both surfaces.
+        /// Rebuilt by <see cref="RebuildZoneRows"/>.
+        /// </summary>
+        public ObservableCollection<string> AvailableLevels { get; } = new();
+
+        /// <summary>The sentinel entry that means "show every level".</summary>
+        public const string AllLevelsLabel = "All levels";
+
         public ICollectionView ZonesView { get; }
 
         public RelayCommand RefreshCommand { get; }
@@ -114,6 +126,26 @@ namespace SectionBoxManager.UI.ZoneNavigator
                 OnPropertyChanged();
                 RebuildClashRows();
                 OnPropertyChanged(nameof(SelectedZoneHeader));
+            }
+        }
+
+        private string _selectedLevelFilter = AllLevelsLabel;
+        /// <summary>
+        /// Currently-selected entry in the level filter ComboBox.
+        /// <c>AllLevelsLabel</c> (the default) means no filter.
+        /// Drives both the list pane's <see cref="ZonesView"/> filter
+        /// and the map pane's item rebuild.
+        /// </summary>
+        public string SelectedLevelFilter
+        {
+            get => _selectedLevelFilter;
+            set
+            {
+                var next = string.IsNullOrEmpty(value) ? AllLevelsLabel : value;
+                if (_selectedLevelFilter == next) return;
+                _selectedLevelFilter = next;
+                OnPropertyChanged();
+                ZonesView?.Refresh();
             }
         }
 
@@ -248,22 +280,37 @@ namespace SectionBoxManager.UI.ZoneNavigator
         private void RebuildZoneRows()
         {
             Zones.Clear();
+            AvailableLevels.Clear();
+            AvailableLevels.Add(AllLevelsLabel);
+
             if (ActivePreset == null)
             {
                 MaxClashCount = 0;
                 ZonesView.Refresh();
+                OnPropertyChanged(nameof(AvailableLevels));
                 return;
             }
 
             int max = 0;
+            var levelsSeen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var z in ActivePreset.Zones)
             {
                 var row = new ZoneRowViewModel(z, OnRowOwnerChanged);
                 Zones.Add(row);
                 if (row.OpenClashCount > max) max = row.OpenClashCount;
+                if (!string.IsNullOrEmpty(row.Level) && levelsSeen.Add(row.Level))
+                    AvailableLevels.Add(row.Level);
             }
             MaxClashCount = max;
+
+            // If the previously-selected level is no longer in the preset,
+            // snap back to "All levels" so the user isn't stuck on an
+            // empty filter after a preset switch.
+            if (!AvailableLevels.Contains(SelectedLevelFilter))
+                SelectedLevelFilter = AllLevelsLabel;
+
             ZonesView.Refresh();
+            OnPropertyChanged(nameof(AvailableLevels));
         }
 
         /// <summary>
@@ -397,8 +444,15 @@ namespace SectionBoxManager.UI.ZoneNavigator
 
         private bool FilterZone(object item)
         {
-            if (string.IsNullOrWhiteSpace(_searchText)) return true;
             if (item is not ZoneRowViewModel z) return false;
+
+            // Level filter - applied before the text search.
+            if (!string.IsNullOrEmpty(_selectedLevelFilter)
+                && _selectedLevelFilter != AllLevelsLabel
+                && !string.Equals(z.Level, _selectedLevelFilter, StringComparison.OrdinalIgnoreCase))
+                return false;
+
+            if (string.IsNullOrWhiteSpace(_searchText)) return true;
             string q = _searchText.Trim();
             return (z.Name?.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0)
                 || (z.Level?.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0)

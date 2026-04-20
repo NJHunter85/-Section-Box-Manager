@@ -9,6 +9,7 @@ using Autodesk.Revit.UI.Selection;
 using SectionBoxManager.Models;
 using SectionBoxManager.Services;
 using SectionBoxManager.Services.ClashImport;
+using SectionBoxManager.UI.ZoneMap;
 using SectionBoxManager.UI.ZoneNavigator;
 
 namespace SectionBoxManager.Commands
@@ -36,6 +37,38 @@ namespace SectionBoxManager.Commands
             catch (Exception ex)
             {
                 message = $"Could not open Zone Navigator: {ex.Message}";
+                return Result.Failed;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Show the Zone Map dockable pane. Pane is registered at startup
+    /// next to the Navigator; this command simply reveals it and nudges
+    /// the shared <see cref="NavigatorViewModel"/> to refresh so the
+    /// map's items repopulate from the current document's Extensible
+    /// Storage state.
+    /// </summary>
+    [Transaction(TransactionMode.ReadOnly)]
+    public class ShowZoneMapCommand : IExternalCommand
+    {
+        public Result Execute(ExternalCommandData commandData, ref string message, ElementSet elements)
+        {
+            try
+            {
+                var pane = commandData.Application.GetDockablePane(
+                    ZoneMapPaneProvider.PaneId);
+                pane.Show();
+
+                // Refreshing the navigator VM replays Zones from storage,
+                // which the ZoneMapViewModel listens to and rebuilds from.
+                App.NavigatorViewModel?.Refresh();
+
+                return Result.Succeeded;
+            }
+            catch (Exception ex)
+            {
+                message = $"Could not open Zone Map: {ex.Message}";
                 return Result.Failed;
             }
         }
