@@ -173,6 +173,69 @@ namespace SectionBoxManager.Commands
                 return Result.Cancelled;
             }
 
+            // 4b. Detect coordinate-frame mismatch. Civil / infrastructure
+            // clash reports often ship in state-plane / shared coordinates
+            // (values in the millions of feet) while Revit zones live in
+            // project internal coordinates near origin. Without a transform,
+            // every clash falls outside every zone and the import looks
+            // "silent broken" with 0 assignments.
+            //
+            // Heuristic: if max |X|, |Y| across all parsed clashes exceeds
+            // 50 000 ft the coords are almost certainly shared / survey.
+            // Offer to transform via the document's ProjectLocation (which
+            // maps internal <-> shared).
+            double maxMag = clashes
+                .Where(c => c.Location != null)
+                .Select(c => Math.Max(Math.Abs(c.Location.X), Math.Abs(c.Location.Y)))
+                .DefaultIfEmpty(0.0)
+                .Max();
+
+            bool transformApplied = false;
+            string transformError = null;
+            if (maxMag > 50_000)
+            {
+                try
+                {
+                    var projLoc = doc.ActiveProjectLocation;
+                    var internalToShared = projLoc?.GetTotalTransform();
+                    if (internalToShared != null && !internalToShared.IsIdentity)
+                    {
+                        var dlg = new TaskDialog("Section Box Manager")
+                        {
+                            MainInstruction = "Clash coordinates look like shared / survey coordinates.",
+                            MainContent =
+                                $"Max clash coordinate magnitude: {maxMag:N0} ft.\n\n" +
+                                $"Revit zones are stored in project internal coordinates " +
+                                $"(near origin). Without a transform, none of these clashes " +
+                                $"will fall inside any zone.\n\n" +
+                                $"Apply the document's shared-to-internal transform " +
+                                $"(derived from ProjectLocation) before matching?",
+                            CommonButtons = TaskDialogCommonButtons.Yes | TaskDialogCommonButtons.No,
+                            DefaultButton = TaskDialogResult.Yes,
+                        };
+                        var ans = dlg.Show();
+                        if (ans == TaskDialogResult.Yes)
+                        {
+                            var sharedToInternal = internalToShared.Inverse;
+                            foreach (var c in clashes)
+                            {
+                                if (c.Location != null)
+                                    c.Location = sharedToInternal.OfPoint(c.Location);
+                            }
+                            transformApplied = true;
+                        }
+                    }
+                    else
+                    {
+                        transformError = "Document has no non-identity ProjectLocation transform.";
+                    }
+                }
+                catch (Exception ex)
+                {
+                    transformError = ex.Message;
+                }
+            }
+
             // 5. Assign clashes to zones and persist.
             var result = ClashAssignmentService.Apply(preset, clashes);
 
@@ -187,10 +250,17 @@ namespace SectionBoxManager.Commands
                 ? $"  Preserved resolution marks:    {result.PreservedUserMarks}\n"
                 : string.Empty;
 
+            string transformLine = transformApplied
+                ? "  Coordinates transformed:       shared -> internal\n"
+                : (transformError != null
+                    ? $"  Coordinates transform skipped: {transformError}\n"
+                    : string.Empty);
+
             TaskDialog.Show("Section Box Manager",
                 $"Imported {result.TotalClashes} clashes.\n\n" +
                 $"  Assigned to at least one zone: {result.AssignedToZones}\n" +
                 $"  Outside all zone bounds:       {result.UnassignedClashes}\n" +
+                transformLine +
                 preservedLine +
                 "\nOpen the Zone Navigator and toggle Heatmap to see hot spots.");
 
