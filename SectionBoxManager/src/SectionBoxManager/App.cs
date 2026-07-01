@@ -188,6 +188,20 @@ namespace SectionBoxManager
                         "written back.",
                 });
 
+                coordPanel.AddItem(new PushButtonData(
+                    "SBM_ExportManifest",
+                    "Export\nManifest",
+                    AssemblyPath,
+                    "SectionBoxManager.Commands.ExportZoneManifestCommand")
+                {
+                    ToolTip = "Export the active preset as zone-manifest.json for ACC Datum",
+                    LongDescription = "Writes the active preset to a zone-manifest.json file " +
+                        "matching the ACC Datum schema — grid, levels, zones, bounds, status, " +
+                        "and clash summaries. Prompts for the ACC project id / model URN, then " +
+                        "you upload the file to the ACC project's /coordination/ folder so " +
+                        "ACC Datum can read it and render the spatial heatmap.",
+                });
+
                 // --- EDIT panel ---
                 RibbonPanel editPanel = app.CreateRibbonPanel(tabName, "Edit");
 
