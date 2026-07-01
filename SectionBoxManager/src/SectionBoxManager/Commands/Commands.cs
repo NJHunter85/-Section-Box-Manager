@@ -335,6 +335,80 @@ namespace SectionBoxManager.Commands
     }
 
     /// <summary>
+    /// Export the active preset to a <c>zone-manifest.json</c> file matching the
+    /// ACC Datum schema (the bridge contract between the two repos). Prompts for
+    /// the ACC project id / model URN — which the Revit model can't know on its
+    /// own — writes the file, and tells the user to upload it to the ACC
+    /// project's <c>/coordination/</c> folder so ACC Datum can read it.
+    /// </summary>
+    [Transaction(TransactionMode.ReadOnly)]
+    public class ExportZoneManifestCommand : IExternalCommand
+    {
+        public Result Execute(ExternalCommandData commandData, ref string message, ElementSet elements)
+        {
+            Document doc = commandData.Application.ActiveUIDocument.Document;
+
+            var presets = ZoneRegistry.LoadAllPresets(doc);
+            if (presets.Count == 0)
+            {
+                TaskDialog.Show("Section Box Manager",
+                    "No presets to export. Generate or import a preset first.");
+                return Result.Cancelled;
+            }
+
+            var preset = App.NavigatorViewModel?.ActivePreset ?? presets[0];
+
+            // Collect the ACC-side identifiers SBM can't know on its own.
+            IntPtr owner = IntPtr.Zero;
+            try { owner = commandData.Application.MainWindowHandle; } catch { /* older API surface */ }
+
+            var input = new SectionBoxManager.UI.ManifestExportDialog(preset.Name, owner);
+            if (input.ShowDialog() != true) return Result.Cancelled;
+
+            var dlg = new Microsoft.Win32.SaveFileDialog
+            {
+                Title = "Export Zone Manifest",
+                Filter = "Zone manifest (*.json)|*.json|All files (*.*)|*.*",
+                DefaultExt = "json",
+                FileName = "zone-manifest.json",
+            };
+            if (dlg.ShowDialog() != true) return Result.Cancelled;
+
+            string user = commandData.Application.Application.Username ?? Environment.UserName;
+            var ctx = new ManifestExportContext
+            {
+                AccProjectId      = input.AccProjectId,
+                ProjectName       = input.ProjectName,
+                ModelUrn          = input.ModelUrn,
+                RevitModelVersion = commandData.Application.Application.VersionNumber,
+            };
+
+            ZoneManifestDto manifest;
+            try
+            {
+                manifest = ManifestExporter.Build(preset, ctx, user);
+                ManifestExporter.WriteToFile(manifest, dlg.FileName);
+            }
+            catch (Exception ex)
+            {
+                message = $"Failed to write manifest: {ex.Message}";
+                return Result.Failed;
+            }
+
+            TaskDialog.Show("Section Box Manager",
+                $"Exported zone manifest.\n\n" +
+                $"  File:   {dlg.FileName}\n" +
+                $"  Preset: {preset.Name}\n" +
+                $"  Zones:  {manifest.Zones.Count}\n" +
+                $"  Team:   {manifest.Team.Count}\n\n" +
+                $"Upload this file to the ACC project's Files section at " +
+                $"/coordination/zone-manifest.json so ACC Datum can read it.");
+
+            return Result.Succeeded;
+        }
+    }
+
+    /// <summary>
     /// Restore user-mutable progress state from a JSON snapshot onto
     /// the active preset. Matches zones by name and clashes by
     /// Navisworks GUID; warns when the snapshot's PresetId doesn't

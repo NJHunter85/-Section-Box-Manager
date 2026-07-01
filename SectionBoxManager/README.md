@@ -22,6 +22,7 @@ SBM introduces a **zone preset**: a persistent, named partitioning of your model
 - **Heatmap mode** — toggle to shade zone rows by open-clash count. Hot spots jump out.
 - **Status + ownership** — per-zone status (Not started / In progress / Complete / Approved) and free-form "Assigned to" field, editable inline.
 - **Progress snapshot** — export/import a portable JSON file with all user-mutable state. Belt-and-suspenders backup against Extensible Storage loss; also handy for handing progress off to another workstation.
+- **ACC Datum bridge** — export the active preset as a `zone-manifest.json` file matching the [ACC Datum](https://github.com/NJHunter85/ACCDatum) schema. Drop it into the ACC project's `/coordination/` folder and the ACC Datum desktop app reads your zones to render a live spatial risk heatmap over ACC clash/issue/RFI data. The JSON file is the entire contract between the two tools.
 
 ## Quick Start
 
@@ -99,6 +100,7 @@ Restart Revit. Look for the **SBM** tab in the ribbon.
 | Coordinate | Import Clashes | Load a Navisworks CSV/XML clash report |
 | Coordinate | Export Progress | Dump user-mutable state (resolution marks, notes, status, ownership) to a JSON file |
 | Coordinate | Import Progress | Restore from a previously-exported progress JSON |
+| Coordinate | Export Manifest | Export the preset as `zone-manifest.json` for the ACC Datum desktop app (prompts for ACC project id / model URN) |
 | Edit | Split Zone | Halve the current 3D view's section box; register the other half as a new zone |
 | Edit | Cleanup Views | One-time migration: delete legacy `SBM_*` auto-generated views (from pre-v0.3 presets) |
 
@@ -153,6 +155,7 @@ SectionBoxManager/
         │   ├── RevitJsonConverters.cs             # XYZ / ElementId Newtonsoft converters
         │   ├── RevitEventHandler.cs               # IExternalEventHandler for modeless -> API-thread hops
         │   ├── ProgressSnapshotService.cs         # Portable JSON export/import of user state
+        │   ├── ManifestExporter.cs                # ZonePreset → ACC Datum zone-manifest.json
         │   └── ClashImport/
         │       ├── IClashImporter.cs
         │       ├── ClashCsvImporter.cs
@@ -225,6 +228,10 @@ scripts/
 - [x] Clashtest-name-based discipline inference
 - [x] Progress snapshot export/import to portable JSON
 - [x] Install / uninstall PowerShell script
+
+### v0.4 — ACC Datum bridge (in progress)
+- [x] Export preset as `zone-manifest.json` matching the ACC Datum schema (grid, levels, zones, bounds, status, clash summaries)
+- [ ] Direct upload to ACC `/coordination/` via APS (currently a file export the user uploads manually)
 
 ### Future ideas (not scheduled)
 - [ ] Shop-drawing auto-generation: plan + section views + sheets per zone
