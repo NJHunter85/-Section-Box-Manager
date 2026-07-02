@@ -15,6 +15,47 @@ using SectionBoxManager.UI.ZoneNavigator;
 namespace SectionBoxManager.Commands
 {
     /// <summary>
+    /// Signature of a command body run under <see cref="CommandGuard"/>.
+    /// Mirrors <see cref="IExternalCommand.Execute"/>.
+    /// </summary>
+    internal delegate Result CommandBody(
+        ExternalCommandData commandData, ref string message, ElementSet elements);
+
+    /// <summary>
+    /// Top-level exception guard shared by every SBM command. Revit swallows
+    /// most command exceptions into a generic error dialog with no trail; the
+    /// guard logs the full exception to the addin log first, then converts it
+    /// into a normal <see cref="Result.Failed"/> so Revit shows the message.
+    /// User cancellations (Esc during a pick, etc.) stay silent.
+    /// </summary>
+    internal static class CommandGuard
+    {
+        public static Result Run(
+            string commandName, CommandBody body,
+            ExternalCommandData commandData, ref string message, ElementSet elements)
+        {
+            try
+            {
+                var result = body(commandData, ref message, elements);
+                if (result == Result.Failed)
+                    Log.Error($"{commandName}: failed — {message}");
+                return result;
+            }
+            catch (Autodesk.Revit.Exceptions.OperationCanceledException)
+            {
+                Log.Info($"{commandName}: cancelled by user.");
+                return Result.Cancelled;
+            }
+            catch (Exception ex)
+            {
+                Log.Error($"{commandName}: unhandled exception.", ex);
+                message = ex.Message;
+                return Result.Failed;
+            }
+        }
+    }
+
+    /// <summary>
     /// Show the Zone Navigator dockable pane. The pane is registered at
     /// startup in <see cref="App.OnStartup"/>; this command just reveals it.
     /// </summary>
@@ -36,6 +77,7 @@ namespace SectionBoxManager.Commands
             }
             catch (Exception ex)
             {
+                Log.Error(nameof(ShowZoneNavigatorCommand) + ": failed.", ex);
                 message = $"Could not open Zone Navigator: {ex.Message}";
                 return Result.Failed;
             }

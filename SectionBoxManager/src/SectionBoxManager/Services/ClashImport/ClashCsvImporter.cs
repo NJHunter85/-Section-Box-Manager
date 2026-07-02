@@ -10,20 +10,53 @@ namespace SectionBoxManager.Services.ClashImport
     /// <summary>
     /// Parses clash reports written as CSV. Expected header row (case-insensitive):
     ///   id, description, severity, x, y, z, source, target, detected, resolved
-    /// All columns are optional except x, y, z (a clash with no location is skipped).
+    /// All columns are optional except x, y, z (a clash with no parseable
+    /// location is skipped and counted in <see cref="Diagnostics"/>).
     /// Numbers use invariant culture. Quoted fields with commas and escaped
     /// quotes ("") are supported; multi-line fields are not.
     /// </summary>
     public class ClashCsvImporter : IClashImporter
     {
+        public ImportDiagnostics Diagnostics { get; private set; } = new ImportDiagnostics();
+
         public List<ClashRecord> Import(string path, ImportOptions options)
         {
-            var results = new List<ClashRecord>();
-            if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return results;
+            Diagnostics = new ImportDiagnostics();
 
-            string[] lines;
-            try { lines = File.ReadAllLines(path); }
-            catch { return results; }
+            if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+            {
+                Diagnostics.FileError = $"File not found: {path}";
+                Log.Error("CSV clash import: " + Diagnostics.FileError);
+                return new List<ClashRecord>();
+            }
+
+            string content;
+            try { content = File.ReadAllText(path); }
+            catch (Exception ex)
+            {
+                Diagnostics.FileError = $"Could not read file: {ex.Message}";
+                Log.Error($"CSV clash import: failed to read '{path}'", ex);
+                return new List<ClashRecord>();
+            }
+
+            var results = ParseContent(content, options);
+            Log.Info($"CSV clash import: '{path}' -> {results.Count} clashes, " +
+                     $"{Diagnostics.SkippedRows} rows skipped.");
+            return results;
+        }
+
+        /// <summary>
+        /// Parse CSV content directly (no file I/O). Used by <see cref="Import"/>
+        /// and directly testable against fixture strings. Resets and fills
+        /// <see cref="Diagnostics"/>.
+        /// </summary>
+        public List<ClashRecord> ParseContent(string content, ImportOptions options)
+        {
+            Diagnostics = new ImportDiagnostics();
+            var results = new List<ClashRecord>();
+            if (string.IsNullOrEmpty(content)) return results;
+
+            string[] lines = content.Split(new[] { "\r\n", "\n" }, StringSplitOptions.None);
             if (lines.Length < 1) return results;
 
             // Header mapping.
@@ -44,15 +77,33 @@ namespace SectionBoxManager.Services.ClashImport
             int cDet = Col("detected");
             int cRes = Col("resolved");
 
+            if (cX < 0 || cY < 0 || cZ < 0)
+            {
+                Diagnostics.FileError =
+                    "Header row is missing the required x, y, z columns. " +
+                    $"Found columns: {string.Join(", ", headers)}";
+                Log.Error("CSV clash import: " + Diagnostics.FileError);
+                return results;
+            }
+
             for (int li = 1; li < lines.Length; li++)
             {
                 var line = lines[li];
                 if (string.IsNullOrWhiteSpace(line)) continue;
                 var fields = ParseCsvLine(line);
 
-                double x = ParseDouble(GetField(fields, cX));
-                double y = ParseDouble(GetField(fields, cY));
-                double z = ParseDouble(GetField(fields, cZ));
+                // A clash without a parseable location can never be assigned
+                // to a zone — skip it loudly instead of importing it at (0,0,0).
+                if (!TryParseDouble(GetField(fields, cX), out double x)
+                    || !TryParseDouble(GetField(fields, cY), out double y)
+                    || !TryParseDouble(GetField(fields, cZ), out double z))
+                {
+                    string reason = $"Line {li + 1}: unparseable x/y/z " +
+                        $"('{GetField(fields, cX)}', '{GetField(fields, cY)}', '{GetField(fields, cZ)}').";
+                    Diagnostics.Skip(reason);
+                    Log.Warn("CSV clash import: skipped row. " + reason);
+                    continue;
+                }
 
                 results.Add(new ClashRecord
                 {
@@ -80,11 +131,11 @@ namespace SectionBoxManager.Services.ClashImport
             return fields[index]?.Trim();
         }
 
-        private static double ParseDouble(string s)
+        private static bool TryParseDouble(string s, out double value)
         {
-            if (string.IsNullOrWhiteSpace(s)) return 0.0;
-            return double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var v)
-                ? v : 0.0;
+            value = 0.0;
+            if (string.IsNullOrWhiteSpace(s)) return false;
+            return double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out value);
         }
 
         private static DateTime ParseDate(string s)

@@ -13,22 +13,67 @@ namespace SectionBoxManager.Services.ClashImport
     /// "XML" / "XML 2" export. The format varies across Navisworks versions
     /// so this importer is deliberately forgiving — it walks the document
     /// looking for &lt;clashresult&gt; nodes and pulls whatever it can
-    /// find inside each one.
+    /// find inside each one. Nodes without a usable &lt;pos3f&gt; position
+    /// are skipped and counted in <see cref="Diagnostics"/> (a clash with
+    /// no location can never be assigned to a zone).
     ///
     /// If the root element has a <c>units=</c> attribute, that overrides
     /// the <see cref="ImportOptions.SourceUnit"/> for this import run.
     /// </summary>
     public class ClashNavisworksXmlImporter : IClashImporter
     {
+        public ImportDiagnostics Diagnostics { get; private set; } = new ImportDiagnostics();
+
         public List<ClashRecord> Import(string path, ImportOptions options)
         {
+            Diagnostics = new ImportDiagnostics();
+
+            if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+            {
+                Diagnostics.FileError = $"File not found: {path}";
+                Log.Error("Navisworks XML clash import: " + Diagnostics.FileError);
+                return new List<ClashRecord>();
+            }
+
+            string content;
+            try { content = File.ReadAllText(path); }
+            catch (Exception ex)
+            {
+                Diagnostics.FileError = $"Could not read file: {ex.Message}";
+                Log.Error($"Navisworks XML clash import: failed to read '{path}'", ex);
+                return new List<ClashRecord>();
+            }
+
+            var results = ParseContent(content, options);
+            Log.Info($"Navisworks XML clash import: '{path}' -> {results.Count} clashes, " +
+                     $"{Diagnostics.SkippedRows} clash nodes skipped.");
+            return results;
+        }
+
+        /// <summary>
+        /// Parse XML content directly (no file I/O). Used by <see cref="Import"/>
+        /// and directly testable against fixture strings. Resets and fills
+        /// <see cref="Diagnostics"/>.
+        /// </summary>
+        public List<ClashRecord> ParseContent(string content, ImportOptions options)
+        {
+            Diagnostics = new ImportDiagnostics();
             var results = new List<ClashRecord>();
-            if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return results;
 
             XDocument doc;
-            try { doc = XDocument.Load(path); }
-            catch { return results; }
-            if (doc.Root == null) return results;
+            try { doc = XDocument.Parse(content); }
+            catch (Exception ex)
+            {
+                Diagnostics.FileError = $"Not valid XML: {ex.Message}";
+                Log.Error("Navisworks XML clash import: " + Diagnostics.FileError, ex);
+                return results;
+            }
+            if (doc.Root == null)
+            {
+                Diagnostics.FileError = "XML document has no root element.";
+                Log.Error("Navisworks XML clash import: " + Diagnostics.FileError);
+                return results;
+            }
 
             // Detect units from the document if the author emitted them.
             var unitsAttr = doc.Descendants()
@@ -37,7 +82,15 @@ namespace SectionBoxManager.Services.ClashImport
             if (!string.IsNullOrEmpty(unitsAttr))
             {
                 var detected = DetectUnit(unitsAttr);
-                if (detected.HasValue) options.SourceUnit = detected.Value;
+                if (detected.HasValue)
+                {
+                    options.SourceUnit = detected.Value;
+                }
+                else
+                {
+                    Log.Warn($"Navisworks XML clash import: unrecognised units attribute " +
+                             $"'{unitsAttr}' — keeping user-selected {options.SourceUnit}.");
+                }
             }
 
             int autoId = 1;
@@ -56,12 +109,25 @@ namespace SectionBoxManager.Services.ClashImport
 
                 // Position: first <pos3f> anywhere inside this clashresult.
                 var pos = cr.Descendants("pos3f").FirstOrDefault();
-                double x = 0, y = 0, z = 0;
-                if (pos != null)
+                if (pos == null)
                 {
-                    x = ParseDouble(pos.Attribute("x")?.Value);
-                    y = ParseDouble(pos.Attribute("y")?.Value);
-                    z = ParseDouble(pos.Attribute("z")?.Value);
+                    string reason = $"Clash '{name}': no <pos3f> position node.";
+                    Diagnostics.Skip(reason);
+                    Log.Warn("Navisworks XML clash import: skipped node. " + reason);
+                    autoId++;
+                    continue;
+                }
+
+                if (!TryParseDouble(pos.Attribute("x")?.Value, out double x)
+                    || !TryParseDouble(pos.Attribute("y")?.Value, out double y)
+                    || !TryParseDouble(pos.Attribute("z")?.Value, out double z))
+                {
+                    string reason = $"Clash '{name}': unparseable <pos3f> coordinates " +
+                        $"('{pos.Attribute("x")?.Value}', '{pos.Attribute("y")?.Value}', '{pos.Attribute("z")?.Value}').";
+                    Diagnostics.Skip(reason);
+                    Log.Warn("Navisworks XML clash import: skipped node. " + reason);
+                    autoId++;
+                    continue;
                 }
 
                 // Source / target: first two <clashobject> descendants.
@@ -189,11 +255,11 @@ namespace SectionBoxManager.Services.ClashImport
             => string.Equals(key, "Item Name", StringComparison.OrdinalIgnoreCase)
                || string.Equals(key, "Name",      StringComparison.OrdinalIgnoreCase);
 
-        private static double ParseDouble(string s)
+        private static bool TryParseDouble(string s, out double value)
         {
-            if (string.IsNullOrWhiteSpace(s)) return 0.0;
-            return double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var v)
-                ? v : 0.0;
+            value = 0.0;
+            if (string.IsNullOrWhiteSpace(s)) return false;
+            return double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out value);
         }
     }
 }

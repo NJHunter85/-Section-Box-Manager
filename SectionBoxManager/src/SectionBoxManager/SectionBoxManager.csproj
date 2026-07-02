@@ -48,6 +48,17 @@
     <RevitVersion>2026</RevitVersion>
   </PropertyGroup>
 
+  <!--
+    Fallback: a plain Debug / Release configuration (e.g. `dotnet test`
+    without -c, or an IDE that ignores the custom configuration list)
+    builds against the newest supported Revit, matching the default above.
+  -->
+  <PropertyGroup Condition="'$(RevitVersion)' == ''">
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <DefineConstants>$(DefineConstants);REVIT2026</DefineConstants>
+    <RevitVersion>2026</RevitVersion>
+  </PropertyGroup>
+
   <!-- Per-version output paths so builds don't overwrite each other. -->
   <PropertyGroup>
     <_ConfigBase Condition="$(Configuration.StartsWith('Debug'))">Debug</_ConfigBase>
@@ -71,15 +82,24 @@
   </PropertyGroup>
 
   <!--
-    Revit API references, path-driven by $(RevitVersion).
-    Assumes default Autodesk install locations. If you install Revit to a
-    non-default path, override with: dotnet build -c "Release R26" /p:RevitApiDir="D:\Revit 2026"
-  -->
-  <PropertyGroup>
-    <RevitApiDir Condition="'$(RevitApiDir)' == ''">C:\Program Files\Autodesk\Revit $(RevitVersion)</RevitApiDir>
-  </PropertyGroup>
+    Revit API references, version-driven by $(RevitVersion).
 
-  <ItemGroup>
+    Default: the Nice3point.Revit.Api NuGet packages, so the project builds
+    on any machine (CI, dev boxes without Revit installed). The floating
+    "$(RevitVersion).*" version picks up the latest point release for the
+    targeted Revit year. ExcludeAssets="runtime" keeps the API DLLs out of
+    the output folder — Revit provides them at runtime.
+
+    Local override: pass /p:RevitApiDir="D:\Revit 2026" to reference the
+    DLLs from a local Revit install instead of the packages (e.g. to build
+    against a mid-cycle Revit hotfix that NuGet doesn't carry yet).
+  -->
+  <ItemGroup Condition="'$(RevitApiDir)' == ''">
+    <PackageReference Include="Nice3point.Revit.Api.RevitAPI" Version="$(RevitVersion).*" ExcludeAssets="runtime" />
+    <PackageReference Include="Nice3point.Revit.Api.RevitAPIUI" Version="$(RevitVersion).*" ExcludeAssets="runtime" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(RevitApiDir)' != ''">
     <Reference Include="RevitAPI">
       <HintPath>$(RevitApiDir)\RevitAPI.dll</HintPath>
       <Private>false</Private>

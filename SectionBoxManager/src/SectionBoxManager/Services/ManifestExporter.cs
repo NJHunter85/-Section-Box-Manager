@@ -44,7 +44,11 @@ namespace SectionBoxManager.Services
     public static class ManifestExporter
     {
         /// <summary>Schema version this exporter targets (semantic version).</summary>
-        public const string SchemaVersion = "1.0.0";
+        public const string SchemaVersion = "1.1.0";
+
+        /// <summary>Canonical location of the contract schema (emitted as $schema).</summary>
+        public const string SchemaUrl =
+            "https://github.com/NJHunter-BIMS/ACCDatum/blob/main/schemas/zone-manifest-schema.json";
 
         private static readonly JsonSerializerSettings Settings = new JsonSerializerSettings
         {
@@ -73,6 +77,7 @@ namespace SectionBoxManager.Services
 
             return new ZoneManifestDto
             {
+                Schema      = SchemaUrl,
                 Version     = SchemaVersion,
                 ManifestId  = preset.PresetId.ToString(),
                 PublishedAt = nowIso,
@@ -93,7 +98,26 @@ namespace SectionBoxManager.Services
                     LastAccClashSync = nowIso,
                     RevitModelVersion = string.IsNullOrWhiteSpace(ctx.RevitModelVersion) ? null : ctx.RevitModelVersion,
                 },
+                // v1.1.0: record any coordinate transform applied before export.
+                // No transform is recorded on the preset today, so we emit the
+                // explicit "none" form (schema-valid) rather than omitting it.
+                // TODO: when a ZonePreset carries an applied shared-coordinate /
+                // Align translation, surface it here instead of the default.
+                CoordinateTransform = new CoordinateTransformDto
+                {
+                    Applied     = false,
+                    Source      = "none",
+                    Translation = null,
+                    Description = null,
+                },
             };
+        }
+
+        /// <summary>Serialize a manifest DTO to a pretty-printed JSON string.</summary>
+        public static string ToJson(ZoneManifestDto manifest)
+        {
+            if (manifest == null) throw new ArgumentNullException(nameof(manifest));
+            return JsonConvert.SerializeObject(manifest, Settings);
         }
 
         /// <summary>Serialize a manifest DTO to a pretty-printed JSON file. Overwrites.</summary>
@@ -101,7 +125,17 @@ namespace SectionBoxManager.Services
         {
             if (manifest == null) throw new ArgumentNullException(nameof(manifest));
             if (string.IsNullOrWhiteSpace(path)) throw new ArgumentException("Path required.", nameof(path));
-            File.WriteAllText(path, JsonConvert.SerializeObject(manifest, Settings));
+            try
+            {
+                File.WriteAllText(path, ToJson(manifest));
+                Log.Info($"ManifestExporter: wrote manifest '{manifest.ManifestId}' " +
+                         $"({manifest.Zones?.Count ?? 0} zones) to '{path}'.");
+            }
+            catch (Exception ex)
+            {
+                Log.Error($"ManifestExporter: failed to write manifest to '{path}'.", ex);
+                throw;
+            }
         }
 
         // -----------------------------------------------------------------
@@ -131,6 +165,7 @@ namespace SectionBoxManager.Services
                 MasterBounds = bounds,
                 XyMargin     = preset.DefaultXYMargin,
                 ZPadding     = preset.DefaultZPadding,
+                Units        = "feet", // v1.1.0: Revit internal units are always feet
             };
         }
 
@@ -170,9 +205,12 @@ namespace SectionBoxManager.Services
                 LinkedRfis      = new List<ZoneLinkedRfiDto>(),   // ACC-side; populated by ACC Datum
                 Metrics = new ZoneMetricsDto
                 {
-                    ElementCount = 0,
+                    // v1.1.0: null (not 0) means "not computed" — SBM does not
+                    // count elements or track hours, so these are genuinely
+                    // unknown and must not read as a real zero downstream.
+                    ElementCount = null,
                     RiskScore    = RiskScore(clashSummary.Critical, 0, 0, avgPct),
-                    HoursWorked  = 0,
+                    HoursWorked  = null,
                 },
                 Tags = new List<string>(),
             };
@@ -326,6 +364,8 @@ namespace SectionBoxManager.Services
 
     public class ZoneManifestDto
     {
+        // $schema is emitted first as a pointer to the contract definition.
+        [JsonProperty("$schema", Order = -2)] public string Schema { get; set; }
         [JsonProperty("version")]      public string Version { get; set; }
         [JsonProperty("manifest_id")]  public string ManifestId { get; set; }
         [JsonProperty("published_at")] public string PublishedAt { get; set; }
@@ -335,6 +375,16 @@ namespace SectionBoxManager.Services
         [JsonProperty("zones")]        public List<ZoneDto> Zones { get; set; }
         [JsonProperty("team")]         public List<TeamMemberDto> Team { get; set; }
         [JsonProperty("sync")]         public SyncStateDto Sync { get; set; }
+        // v1.1.0: optional record of a transform applied before export.
+        [JsonProperty("coordinate_transform")] public CoordinateTransformDto CoordinateTransform { get; set; }
+    }
+
+    public class CoordinateTransformDto
+    {
+        [JsonProperty("applied")]     public bool Applied { get; set; }
+        [JsonProperty("source")]      public string Source { get; set; } // none | project_location | manual
+        [JsonProperty("translation")] public Point3dDto Translation { get; set; }
+        [JsonProperty("description")] public string Description { get; set; }
     }
 
     public class ProjectDto
@@ -378,6 +428,7 @@ namespace SectionBoxManager.Services
         [JsonProperty("master_bounds")] public BoundingBoxDto MasterBounds { get; set; }
         [JsonProperty("xy_margin")]     public double XyMargin { get; set; }
         [JsonProperty("z_padding")]     public double ZPadding { get; set; }
+        [JsonProperty("units")]         public string Units { get; set; } // v1.1.0: "feet"
     }
 
     public class DisciplineStatusDto
@@ -416,9 +467,11 @@ namespace SectionBoxManager.Services
 
     public class ZoneMetricsDto
     {
-        [JsonProperty("element_count")] public int ElementCount { get; set; }
+        // v1.1.0: element_count and hours_worked are nullable — null means
+        // "not computed" and must never be read as a real 0 downstream.
+        [JsonProperty("element_count")] public int? ElementCount { get; set; }
         [JsonProperty("risk_score")]    public int RiskScore { get; set; }
-        [JsonProperty("hours_worked")]  public double HoursWorked { get; set; }
+        [JsonProperty("hours_worked")]  public double? HoursWorked { get; set; }
     }
 
     public class ZoneDto
