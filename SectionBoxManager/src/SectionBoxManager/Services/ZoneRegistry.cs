@@ -37,17 +37,32 @@ namespace SectionBoxManager.Services
         /// </summary>
         public static void SavePreset(Document doc, ZonePreset preset)
         {
-            preset.ModifiedAt = DateTime.UtcNow;
+            try
+            {
+                preset.ModifiedAt = DateTime.UtcNow;
 
-            Schema schema = GetOrCreateSchema();
-            DataStorage storage = FindStorage(doc, preset.PresetId) ?? CreateStorage(doc);
+                Schema schema = GetOrCreateSchema();
+                DataStorage storage = FindStorage(doc, preset.PresetId) ?? CreateStorage(doc);
 
-            storage.Name = STORAGE_PREFIX + preset.PresetId.ToString("N").Substring(0, 8);
+                storage.Name = STORAGE_PREFIX + preset.PresetId.ToString("N").Substring(0, 8);
 
-            Entity entity = new Entity(schema);
-            entity.Set(FIELD_PRESET_ID, preset.PresetId.ToString());
-            entity.Set(FIELD_PRESET_JSON, SerializePreset(preset));
-            storage.SetEntity(entity);
+                Entity entity = new Entity(schema);
+                entity.Set(FIELD_PRESET_ID, preset.PresetId.ToString());
+                entity.Set(FIELD_PRESET_JSON, SerializePreset(preset));
+                storage.SetEntity(entity);
+
+                Log.Info($"ZoneRegistry: saved preset '{preset.Name}' " +
+                         $"({preset.PresetId}) with {preset.Zones?.Count ?? 0} zones.");
+            }
+            catch (Exception ex)
+            {
+                // Persisting the preset is the whole point of most commands;
+                // losing it silently is the worst possible failure. Log with
+                // full detail, then rethrow so the enclosing transaction and
+                // command see the failure.
+                Log.Error($"ZoneRegistry: failed to save preset '{preset?.Name}' ({preset?.PresetId}).", ex);
+                throw;
+            }
         }
 
         /// <summary>
@@ -237,7 +252,18 @@ namespace SectionBoxManager.Services
         private static ZonePreset DeserializePreset(string json)
         {
             if (string.IsNullOrEmpty(json)) return null;
-            return JsonConvert.DeserializeObject<ZonePreset>(json, RevitJsonSettings.Default);
+            try
+            {
+                return JsonConvert.DeserializeObject<ZonePreset>(json, RevitJsonSettings.Default);
+            }
+            catch (Exception ex)
+            {
+                // A corrupt Extensible Storage blob used to bubble up as an
+                // unexplained command failure. Log the payload size + error
+                // and treat the preset as absent so the rest still loads.
+                Log.Error($"ZoneRegistry: failed to deserialize preset JSON ({json.Length} chars) — skipping entry.", ex);
+                return null;
+            }
         }
     }
 

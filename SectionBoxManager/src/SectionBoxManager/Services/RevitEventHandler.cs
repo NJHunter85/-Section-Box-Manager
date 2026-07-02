@@ -44,6 +44,7 @@ namespace SectionBoxManager.Services
                 try { action(app); }
                 catch (Exception ex)
                 {
+                    Log.Error("RevitEventHandler: queued action failed.", ex);
                     TaskDialog.Show("SBM", $"Navigator action failed:\n{ex.Message}");
                 }
             }
